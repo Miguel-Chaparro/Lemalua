@@ -305,7 +305,7 @@ export default function Catalog({ onSelectProduct }) {
                   {searchedProducts.length} productos encontrados para "{searchQuery}"
                 </p>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-gutter gap-y-12">
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-gutter sm:gap-y-10">
                 {searchedProducts.map((product) => (
                   <ProductCard key={product.id} product={product} isAdded={addedProductIds[product.id]} onSelectProduct={onSelectProduct} handleAddToCartWithFeedback={handleAddToCartWithFeedback} />
                 ))}
@@ -348,7 +348,7 @@ export default function Catalog({ onSelectProduct }) {
                       handleAddToCartWithFeedback={handleAddToCartWithFeedback} 
                     />
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-gutter gap-y-12">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-gutter sm:gap-y-10">
                       {categoryProducts.map((product) => (
                         <ProductCard 
                           key={product.id} 
@@ -396,12 +396,12 @@ function ProductCard({ product, isAdded, onSelectProduct, handleAddToCartWithFee
   const [imgLoaded, setImgLoaded] = useState(false);
 
   return (
-    <div 
+    <div
       className="bottle-card group cursor-pointer"
       onClick={() => onSelectProduct(product)}
     >
-      <div className="relative bg-surface-container aspect-[3/4] overflow-hidden mb-4 border border-outline-variant/10 group-hover:border-secondary/30 transition-all duration-500">
-        {/* Skeleton visible mientras carga */}
+      {/* Imagen */}
+      <div className="relative bg-surface-container aspect-[3/4] overflow-hidden border border-outline-variant/10 group-hover:border-secondary/30 transition-all duration-500">
         {!imgLoaded && <ImageSkeleton />}
         <img
           className={`w-full h-full object-cover transition-all duration-700 group-hover:scale-105 ${
@@ -411,41 +411,63 @@ function ProductCard({ product, isAdded, onSelectProduct, handleAddToCartWithFee
           alt={product.nombre}
           onLoad={() => setImgLoaded(true)}
         />
-        <div className="quick-add absolute bottom-0 left-0 w-full p-4 opacity-0 transform translate-y-4 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">
-          <button 
-            onClick={(e) => handleAddToCartWithFeedback(product, e)}
-            className={`w-full py-3 border text-secondary font-label-md uppercase tracking-widest transition-colors duration-300 flex items-center justify-center gap-2 ${
-              isAdded 
-                ? 'bg-secondary text-background border-secondary' 
-                : 'bg-background border-secondary hover:bg-secondary hover:text-background'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">
-              {isAdded ? 'check' : 'add_shopping_cart'}
-            </span>
-            {isAdded ? 'Añadido' : 'Añadir al Carrito'}
-          </button>
-        </div>
+
+        {/* Badge de marca */}
         {product.marca && (
-          <div className="absolute top-4 left-4">
-            <span className="bg-surface/80 backdrop-blur px-3 py-1 text-label-sm text-secondary border border-secondary/30">
+          <div className="absolute top-2 left-2">
+            <span className="bg-surface/80 backdrop-blur px-2 py-0.5 text-[10px] text-secondary border border-secondary/30 uppercase tracking-wide">
               {product.marca}
             </span>
           </div>
         )}
+
+        {/* Botón añadir: siempre visible en mobile, overlay en desktop */}
+        <div
+          className="absolute bottom-0 left-0 w-full"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Mobile: botón compacto con ícono, siempre visible */}
+          <button
+            onClick={(e) => handleAddToCartWithFeedback(product, e)}
+            className={`lg:hidden w-full py-2 text-[11px] font-medium uppercase tracking-wider flex items-center justify-center gap-1 transition-colors duration-300 ${
+              isAdded
+                ? 'bg-secondary text-background'
+                : 'bg-background/90 text-secondary border-t border-secondary/30 hover:bg-secondary hover:text-background'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[14px]">
+              {isAdded ? 'check' : 'add_shopping_cart'}
+            </span>
+            {isAdded ? 'Añadido' : 'Agregar'}
+          </button>
+
+          {/* Desktop: overlay que aparece en hover */}
+          <div className="hidden lg:block opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 p-3">
+            <button
+              onClick={(e) => handleAddToCartWithFeedback(product, e)}
+              className={`w-full py-2.5 border text-secondary font-label-md uppercase tracking-widest transition-colors duration-300 flex items-center justify-center gap-2 text-[12px] ${
+                isAdded
+                  ? 'bg-secondary text-background border-secondary'
+                  : 'bg-background/95 border-secondary hover:bg-secondary hover:text-background'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                {isAdded ? 'check' : 'add_shopping_cart'}
+              </span>
+              {isAdded ? 'Añadido' : 'Añadir al Carrito'}
+            </button>
+          </div>
+        </div>
       </div>
-      <div className="space-y-1">
-        <span className="text-label-sm text-on-surface-variant uppercase tracking-tighter">
-          {product.modelo || product.sku || ''}
-        </span>
-        <h3 className="font-headline-sm text-headline-sm group-hover:text-secondary transition-colors line-clamp-2">
+
+      {/* Info del producto */}
+      <div className="mt-2 space-y-0.5 px-0.5">
+        <h3 className="font-medium text-[13px] leading-snug group-hover:text-secondary transition-colors line-clamp-2 text-on-surface">
           {product.nombre}
         </h3>
-        <div className="flex items-center gap-3 mt-1">
-          <span className="text-secondary font-headline-sm text-headline-sm">
-            ${Number(product.precio_venta_base).toFixed(2)}
-          </span>
-        </div>
+        <span className="text-secondary font-semibold text-[13px]">
+          ${Number(product.precio_venta_base).toFixed(2)}
+        </span>
       </div>
     </div>
   );
@@ -577,7 +599,7 @@ function BentoGrid({ products, addedProductIds, onSelectProduct, handleAddToCart
 
       {/* Si hay más de 3 productos en esta colección especial, los mostramos abajo como tarjetas normales */}
       {remainingProducts.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-gutter gap-y-12 mt-12">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-gutter sm:gap-y-10 mt-12">
           {remainingProducts.map(product => (
             <ProductCard 
               key={product.id} 
