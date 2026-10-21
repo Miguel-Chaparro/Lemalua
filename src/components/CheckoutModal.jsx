@@ -10,17 +10,20 @@ function getExpiryDate() {
   return d.toISOString().split('T')[0];
 }
 
-export default function CheckoutModal({ cart, cartTotal, onClose, onSuccess }) {
+export default function CheckoutModal({ cart, cartTotal, deliveryAddress, onClose, onSuccess }) {
   const [form, setForm] = useState({
     nombre: '',
     email: '',
     codigoPais: '+57',
     telefono: '',
+    direccionManual: '',
     descripcion: '',
   });
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null); // null | { ok: true, data } | { ok: false, message }
+
+  const effectiveAddress = deliveryAddress || form.direccionManual.trim();
 
   const validate = () => {
     const e = {};
@@ -34,6 +37,9 @@ export default function CheckoutModal({ cart, cartTotal, onClose, onSuccess }) {
       e.telefono = 'El teléfono es obligatorio';
     } else if (!/^\+?\d{7,15}$/.test(form.telefono.replace(/[\s\-\(\)]/g, ''))) {
       e.telefono = 'Teléfono inválido (7-15 dígitos)';
+    }
+    if (!effectiveAddress) {
+      e.direccionManual = 'La dirección de entrega es obligatoria';
     }
     return e;
   };
@@ -51,18 +57,18 @@ export default function CheckoutModal({ cart, cartTotal, onClose, onSuccess }) {
       precio_unitario_cotizado: Math.max(0, Number(item.price ?? item.precio_venta_base ?? 0)), // Forzar a número
     }));
 
-    const notasCliente = form.descripcion.trim()
-      ? `Pago contra entrega. ${form.descripcion.trim()}`
-      : 'Pago contra entrega. Compra de productos seleccionados en tienda.';
-
     const cleanPhone = (form.codigoPais + form.telefono).replace(/\D/g, ''); // Elimina todo lo que no sea dígito
 
     return {
       prospecto_nombre: form.nombre.trim(),
       prospecto_email: form.email.trim().toLowerCase(),
-      prospecto_telefono: cleanPhone, // Enviar como string (Joi espera string)
+      prospecto_telefono: cleanPhone, // Enviar como string
       fecha_vencimiento: getExpiryDate(),
-      notas_cliente: notasCliente,
+      direccion: effectiveAddress,
+      metodo_pago: 'Pago contra entrega',
+      indicaciones_entrega: form.descripcion.trim() || 'Entrega en portería o recepción',
+      notas_cliente: form.descripcion.trim() || 'Compra de productos seleccionados en tienda con entrega a domicilio.',
+      empresa_host: 'lemalua.com',
       detalles,
     };
   };
@@ -79,7 +85,10 @@ export default function CheckoutModal({ cart, cartTotal, onClose, onSuccess }) {
     try {
       const response = await fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'x-empresa-host': 'lemalua.com'
+        },
         body: JSON.stringify(buildPayload()),
       });
       const data = await response.json();
@@ -308,6 +317,42 @@ export default function CheckoutModal({ cart, cartTotal, onClose, onSuccess }) {
                   <span className="material-symbols-outlined text-xs">error</span>
                   {errors.email}
                 </p>
+              )}
+            </div>
+
+            {/* Dirección de Entrega */}
+            <div>
+              <label className="block font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest mb-2" htmlFor="checkout-direccion">
+                Dirección de Domicilio <span className="text-secondary">*</span>
+              </label>
+              {deliveryAddress ? (
+                <div className="bg-surface-container-low border border-secondary/40 rounded-sm p-3 flex items-start gap-2.5">
+                  <span className="material-symbols-outlined text-secondary text-lg flex-shrink-0 mt-0.5">place</span>
+                  <div className="flex-1 text-sm text-on-surface">
+                    <p className="font-medium text-secondary">{deliveryAddress}</p>
+                    <p className="text-xs text-on-surface-variant/70 mt-0.5">Ubicación verificada en zona de cobertura</p>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <input
+                    id="checkout-direccion"
+                    name="direccionManual"
+                    type="text"
+                    value={form.direccionManual}
+                    onChange={handleChange}
+                    placeholder="Ej: Carrera 26 # 71B - 30, Apto 301, Chapinero"
+                    className={`w-full bg-surface-container-low border rounded-sm px-4 py-3 text-on-surface placeholder:text-on-surface-variant/40 outline-none transition-colors focus:ring-0 ${
+                      errors.direccionManual ? 'border-error focus:border-error' : 'border-outline-variant/40 focus:border-secondary'
+                    }`}
+                  />
+                  {errors.direccionManual && (
+                    <p className="text-error text-xs mt-1 flex items-center gap-1">
+                      <span className="material-symbols-outlined text-xs">error</span>
+                      {errors.direccionManual}
+                    </p>
+                  )}
+                </>
               )}
             </div>
 

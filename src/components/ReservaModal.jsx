@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import CountrySelect from './CountrySelect';
 
-const API_URL = 'https://billing.dommatos.com/api/public/cotizaciones';
+const API_URL = 'https://billing.dommatos.com/api/public/reservas';
 
 // Retorna fecha mínima: mañana a las 00:00
 function getMinDateTime() {
@@ -86,33 +86,16 @@ export default function ReservaModal({ onClose }) {
   };
 
   const buildPayload = () => {
-    const fechaFormateada = formatDateTime(form.fechaHora);
-    const detallesTexto = form.detalles.trim()
-      ? form.detalles.trim()
-      : 'Sin detalles adicionales.';
-
-    const notasCliente = [
-      `RESERVA DE SITIO`,
-      `Fecha y hora: ${fechaFormateada}`,
-      `Estimado de personas: ${form.personas} persona(s) (máximo 20)`,
-      `Detalles adicionales: ${detallesTexto}`,
-    ].join('\n');
-
-    const cleanPhone = (form.codigoPais + form.telefono).replace(/\D/g, ''); // Elimina todo lo que no sea dígito
+    const cleanPhone = (form.codigoPais + form.telefono).replace(/\D/g, ''); // Elimina caracteres no numéricos
     
     return {
-      prospecto_nombre: form.nombre.trim(),
-      prospecto_email: form.email.trim().toLowerCase(),
-      prospecto_telefono: cleanPhone, // Enviar como string (Joi espera string)
-      fecha_vencimiento: getExpiryDate(),
-      notas_cliente: notasCliente,
-      detalles: [
-        {
-          producto_id: 1, // Producto genérico de reserva
-          cantidad: Number(form.personas) || 1,
-          precio_unitario_cotizado: 0,
-        },
-      ],
+      cliente_nombre: form.nombre.trim(),
+      cliente_telefono: cleanPhone,
+      cliente_email: form.email.trim().toLowerCase(),
+      fecha_reserva: form.fechaHora,
+      cantidad_personas: Number(form.personas) || 1,
+      notas: form.detalles.trim() || undefined,
+      empresa_host: 'lemalua.com'
     };
   };
 
@@ -128,17 +111,20 @@ export default function ReservaModal({ onClose }) {
     try {
       const response = await fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'x-empresa-host': 'lemalua.com'
+        },
         body: JSON.stringify(buildPayload()),
       });
       const data = await response.json();
       if (response.ok && data.success) {
         setResult({ ok: true, data: data.data });
       } else {
-        setResult({ ok: false, message: `Error del servidor (Status ${response.status}): ${data.message || JSON.stringify(data)}` });
+        setResult({ ok: false, message: `Error del servidor (Status ${response.status}): ${data.message || data.error?.message || JSON.stringify(data)}` });
       }
     } catch (error) {
-      setResult({ ok: false, message: `Error de conexión: ${error.message}\nStack: ${error.stack}` });
+      setResult({ ok: false, message: `Error de conexión: ${error.message}` });
     } finally {
       setLoading(false);
     }
@@ -167,10 +153,10 @@ export default function ReservaModal({ onClose }) {
               <div className="bg-surface-container-high rounded-lg p-4 text-left space-y-2 border border-secondary/20">
                 <p className="font-label-sm text-label-sm text-secondary uppercase tracking-widest mb-1">Detalles de la reserva</p>
                 <p className="font-body-md text-on-surface-variant text-sm">
-                  <span className="text-on-surface font-medium">N° Reserva:</span> #{result.data.cotizacion_id}
+                  <span className="text-on-surface font-medium">N° Solicitud:</span> #{result.data.id || result.data.cotizacion_id}
                 </p>
                 <p className="font-body-md text-on-surface-variant text-sm">
-                  <span className="text-on-surface font-medium">Nombre:</span> {result.data.prospecto_nombre}
+                  <span className="text-on-surface font-medium">Nombre:</span> {result.data.cliente_nombre || result.data.prospecto_nombre || form.nombre}
                 </p>
                 <p className="font-body-md text-on-surface-variant text-sm">
                   <span className="text-on-surface font-medium">Fecha:</span>{' '}

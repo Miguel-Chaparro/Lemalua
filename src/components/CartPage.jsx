@@ -81,6 +81,7 @@ export default function CartPage({ onClose }) {
     <CheckoutModal
       cart={cart}
       cartTotal={orderTotal}
+      deliveryAddress={deliveryAddress}
       onClose={() => {
         setShowCheckoutModal(false);
         // Si el carrito quedó vacío (éxito), cerrar también CartPage
