@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import CountrySelect from './CountrySelect';
 import { formatCOP } from '../utils/formatPrice';
 
-const API_URL = 'https://billing.dommatos.com/api/public/cotizaciones';
+const API_URL = 'https://billing.dommatos.com/api/public/cotizaciones?empresa_host=lemalua.com';
 
 // Calcula la fecha de vencimiento (30 días desde hoy)
 function getExpiryDate() {
@@ -86,9 +86,8 @@ export default function CheckoutModal({ cart, cartTotal, deliveryAddress, onClos
     try {
       const response = await fetch(API_URL, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
-          'x-empresa-host': 'lemalua.com'
         },
         body: JSON.stringify(buildPayload()),
       });

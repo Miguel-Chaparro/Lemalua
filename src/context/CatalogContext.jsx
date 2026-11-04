@@ -23,15 +23,14 @@ export function CatalogProvider({ children }) {
       }));
     };
 
-    const API_HEADERS = { 'x-empresa-host': 'lemalua.com' };
-
     const fetchInitialData = async () => {
       try {
         setIsLoadingInitial(true);
         // 1. Cargar Categorías y Primera Página de Productos en paralelo
+        // Usamos query param empresa_host=lemalua.com sin custom headers para evitar bloqueo de preflight CORS
         const [catRes, prodRes] = await Promise.all([
-          fetch('https://billing.dommatos.com/api/public/categorias', { headers: API_HEADERS }),
-          fetch('https://billing.dommatos.com/api/public/productos?page=1&limit=50', { headers: API_HEADERS }),
+          fetch('https://billing.dommatos.com/api/public/categorias?empresa_host=lemalua.com'),
+          fetch('https://billing.dommatos.com/api/public/productos?page=1&limit=50&empresa_host=lemalua.com'),
         ]);
 
         const [catData, prodData] = await Promise.all([
@@ -77,7 +76,7 @@ export function CatalogProvider({ children }) {
 
       for (let page = 2; page <= totalPages; page++) {
         try {
-          const res = await fetch(`https://billing.dommatos.com/api/public/productos?page=${page}&limit=50`, { headers: API_HEADERS });
+          const res = await fetch(`https://billing.dommatos.com/api/public/productos?page=${page}&limit=50&empresa_host=lemalua.com`);
           const data = await res.json();
           if (data.success && data.data) {
             const enriched = enrichProductsWithCategory(data.data, loadedCategories);

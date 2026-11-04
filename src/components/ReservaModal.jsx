@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import CountrySelect from './CountrySelect';
 
-const API_URL = 'https://billing.dommatos.com/api/public/reservas';
+const API_URL = 'https://billing.dommatos.com/api/public/reservas?empresa_host=lemalua.com';
 
 // Retorna fecha mínima: mañana a las 00:00
 function getMinDateTime() {
@@ -111,9 +111,8 @@ export default function ReservaModal({ onClose }) {
     try {
       const response = await fetch(API_URL, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
-          'x-empresa-host': 'lemalua.com'
         },
         body: JSON.stringify(buildPayload()),
       });
