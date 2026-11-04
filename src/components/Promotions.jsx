@@ -1,7 +1,9 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useCatalog } from '../context/CatalogContext';
 import LoadingSpinner from './LoadingSpinner';
+import { formatCOP } from '../utils/formatPrice';
 
 export default function Promotions({ onSelectProduct }) {
   const { addToCart, cart } = useCart();
@@ -41,9 +43,9 @@ export default function Promotions({ onSelectProduct }) {
             <h2 className="font-headline-md text-headline-md text-on-surface">{temporadaCategory.nombre}</h2>
             <p className="font-body-md text-body-md text-on-surface-variant mt-2">{temporadaCategory.descripcion || 'Ofertas exclusivas por tiempo limitado en etiquetas premium.'}</p>
           </div>
-          <a className="hidden md:block font-label-md text-secondary border-b border-secondary hover:opacity-80 transition-opacity" href="/catalogo">
+          <Link className="hidden md:block font-label-md text-secondary border-b border-secondary hover:opacity-80 transition-opacity" to="/catalogo">
             Ver colección completa
-          </a>
+          </Link>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter">
@@ -75,7 +77,7 @@ export default function Promotions({ onSelectProduct }) {
                 </p>
                 <div className="pt-4 flex items-center justify-between" onClick={(e) => e.stopPropagation()}>
                   <span className="font-headline-sm text-headline-sm text-secondary">
-                    ${Number(bentoProduct.precio_venta_base).toFixed(2)}
+                    {formatCOP(bentoProduct.precio_venta_base)}
                   </span>
                   <button 
                     onClick={(e) => {
@@ -126,7 +128,7 @@ export default function Promotions({ onSelectProduct }) {
                         {product.nombre}
                       </h4>
                       <p className="text-secondary font-headline-sm text-headline-sm mt-2 mb-4">
-                        ${Number(product.precio_venta_base).toFixed(2)}
+                        {formatCOP(product.precio_venta_base)}
                       </p>
                       
                       <div className="flex justify-between items-center mt-auto" onClick={(e) => e.stopPropagation()}>

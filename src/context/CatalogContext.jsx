@@ -15,36 +15,52 @@ export function CatalogProvider({ children }) {
   useEffect(() => {
     let isMounted = true;
 
+    const enrichProductsWithCategory = (productList, categoryList) => {
+      const catMap = new Map(categoryList.map((c) => [c.id, c.nombre]));
+      return productList.map((p) => ({
+        ...p,
+        categoria_nombre: p.categoria_nombre || catMap.get(p.categoria_id) || '',
+      }));
+    };
+
+    const API_HEADERS = { 'x-empresa-host': 'lemalua.com' };
+
     const fetchInitialData = async () => {
       try {
         setIsLoadingInitial(true);
-        // 1. Cargar Categorías
-        const catRes = await fetch('https://billing.dommatos.com/api/public/categorias');
-        const catData = await catRes.json();
+        // 1. Cargar Categorías y Primera Página de Productos en paralelo
+        const [catRes, prodRes] = await Promise.all([
+          fetch('https://billing.dommatos.com/api/public/categorias', { headers: API_HEADERS }),
+          fetch('https://billing.dommatos.com/api/public/productos?page=1&limit=50', { headers: API_HEADERS }),
+        ]);
+
+        const [catData, prodData] = await Promise.all([
+          catRes.json(),
+          prodRes.json(),
+        ]);
+
         let loadedCategories = [];
         if (catData.success && catData.data) {
           loadedCategories = catData.data;
-          setCategories(loadedCategories);
         }
 
-        // 2. Cargar Primera Página de Productos
-        const prodRes = await fetch('https://billing.dommatos.com/api/public/productos?page=1&limit=50');
-        const prodData = await prodRes.json();
-        
         let initialProducts = [];
         let totalPages = 1;
 
         if (prodData.success && prodData.data) {
-          initialProducts = prodData.data;
+          initialProducts = enrichProductsWithCategory(prodData.data, loadedCategories);
           totalPages = prodData.pagination?.totalPages || 1;
-          setProducts(initialProducts);
         }
 
-        setIsLoadingInitial(false);
+        if (isMounted) {
+          setCategories(loadedCategories);
+          setProducts(initialProducts);
+          setIsLoadingInitial(false);
+        }
 
-        // 3. Cargar las siguientes páginas en segundo plano
+        // 2. Cargar las siguientes páginas en segundo plano
         if (totalPages > 1 && isMounted) {
-          fetchRemainingPages(totalPages, initialProducts);
+          fetchRemainingPages(totalPages, initialProducts, loadedCategories);
         }
 
       } catch (err) {
@@ -54,17 +70,18 @@ export function CatalogProvider({ children }) {
       }
     };
 
-    const fetchRemainingPages = async (totalPages, currentProducts) => {
+    const fetchRemainingPages = async (totalPages, currentProducts, loadedCategories) => {
       if (fetchingRef.current) return;
       fetchingRef.current = true;
       let allProducts = [...currentProducts];
 
       for (let page = 2; page <= totalPages; page++) {
         try {
-          const res = await fetch(`https://billing.dommatos.com/api/public/productos?page=${page}&limit=50`);
+          const res = await fetch(`https://billing.dommatos.com/api/public/productos?page=${page}&limit=50`, { headers: API_HEADERS });
           const data = await res.json();
           if (data.success && data.data) {
-            allProducts = [...allProducts, ...data.data];
+            const enriched = enrichProductsWithCategory(data.data, loadedCategories);
+            allProducts = [...allProducts, ...enriched];
             // Actualizar estado de manera progresiva
             if (isMounted) {
                setProducts([...allProducts]);

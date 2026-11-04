@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 export default function Footer() {
   const [email, setEmail] = useState('');
@@ -87,24 +88,24 @@ export default function Footer() {
             <h4 className="font-label-md text-label-md text-on-surface uppercase tracking-widest mb-6">Navegación</h4>
             <ul className="space-y-4">
               <li>
-                <a className="font-body-md text-on-surface-variant hover:text-secondary transition-colors" href="#story">
-                  About Us
-                </a>
+                <Link className="font-body-md text-on-surface-variant hover:text-secondary transition-colors" to="/catalogo">
+                  Domicilios
+                </Link>
               </li>
               <li>
-                <a className="font-body-md text-on-surface-variant hover:text-secondary transition-colors" href="#shop">
-                  Shop All
-                </a>
+                <Link className="font-body-md text-on-surface-variant hover:text-secondary transition-colors" to="/promociones">
+                  Promociones
+                </Link>
               </li>
               <li>
-                <a className="font-body-md text-on-surface-variant hover:text-secondary transition-colors" href="#promotions">
-                  Gift Guide
-                </a>
+                <Link className="font-body-md text-on-surface-variant hover:text-secondary transition-colors" to="/top-sellers">
+                  Top Sellers
+                </Link>
               </li>
               <li>
-                <a className="font-body-md text-on-surface-variant hover:text-secondary transition-colors" href="#help">
-                  Shipping Info
-                </a>
+                <Link className="font-body-md text-on-surface-variant hover:text-secondary transition-colors" to="/historia">
+                  Nuestra Historia
+                </Link>
               </li>
             </ul>
           </div>

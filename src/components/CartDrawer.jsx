@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useCart } from '../context/CartContext';
 import CartPage from './CartPage';
+import { formatCOP, FREE_SHIPPING_THRESHOLD } from '../utils/formatPrice';
 
 export default function CartDrawer({ isOpen, onClose }) {
   const { cart, updateQuantity, removeFromCart, cartTotal, clearCart } = useCart();
@@ -124,10 +125,10 @@ export default function CartDrawer({ isOpen, onClose }) {
                       </p>
                     )}
                     <p className="text-secondary text-sm font-semibold mt-1">
-                      ${(Number(item.price ?? item.precio_venta_base ?? 0) * item.quantity).toFixed(2)}
+                      {formatCOP(Number(item.price ?? item.precio_venta_base ?? 0) * item.quantity)}
                       {item.quantity > 1 && (
                         <span className="text-on-surface-variant font-normal ml-1 text-xs">
-                          (${Number(item.price ?? item.precio_venta_base ?? 0).toFixed(2)} c/u)
+                          ({formatCOP(item.price ?? item.precio_venta_base ?? 0)} c/u)
                         </span>
                       )}
                     </p>
@@ -172,7 +173,7 @@ export default function CartDrawer({ isOpen, onClose }) {
           <div className="p-6 border-t border-outline-variant/20 bg-surface-container-lowest/50 space-y-4">
             <div className="flex justify-between items-center">
               <span className="font-label-md text-on-surface-variant uppercase tracking-widest">Subtotal</span>
-              <span className="font-headline-sm text-secondary">${cartTotal.toFixed(2)}</span>
+              <span className="font-headline-sm text-secondary">{formatCOP(cartTotal)}</span>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
@@ -192,7 +193,7 @@ export default function CartDrawer({ isOpen, onClose }) {
               </button>
             </div>
             <p className="text-[10px] text-on-surface-variant/40 text-center uppercase tracking-widest">
-              Envío gratis en compras mayores a $100
+              Envío gratis en compras mayores a {formatCOP(FREE_SHIPPING_THRESHOLD)}
             </p>
           </div>
         )}

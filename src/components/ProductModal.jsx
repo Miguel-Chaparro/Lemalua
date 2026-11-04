@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useCart } from '../context/CartContext';
+import { formatCOP } from '../utils/formatPrice';
 
 /**
  * ProductModal — Premium animated product detail modal.
@@ -254,12 +255,12 @@ export default function ProductModal({ product, onClose }) {
               }}
             >
               <span className="font-headline-md text-headline-md text-secondary">
-                ${price.toFixed(2)}
+                {formatCOP(price)}
               </span>
               {oldPrice && (
                 <>
                   <span className="font-body-md text-body-md text-on-surface-variant/50 line-through">
-                    ${oldPrice.toFixed(2)}
+                    {formatCOP(oldPrice)}
                   </span>
                   <span className="bg-secondary/10 text-secondary font-label-sm text-label-sm px-2 py-0.5 uppercase tracking-wider">
                     −{discount}%
@@ -332,7 +333,7 @@ export default function ProductModal({ product, onClose }) {
                   {added ? 'check_circle' : 'add_shopping_cart'}
                 </span>
                 <span className="relative z-10">
-                  {added ? `¡${quantity > 1 ? `${quantity} unidades` : 'Producto'} añadido!` : `Añadir al carrito · $${(price * quantity).toFixed(2)}`}
+                  {added ? `¡${quantity > 1 ? `${quantity} unidades` : 'Producto'} añadido!` : `Añadir al carrito · ${formatCOP(price * quantity)}`}
                 </span>
               </button>
 

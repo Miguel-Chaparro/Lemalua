@@ -1,11 +1,12 @@
 import React from 'react';
 import { useCart } from '../context/CartContext';
+import { formatCOP } from '../utils/formatPrice';
 
 const wantedProducts = [
   {
     id: 'wanted-1',
     name: 'Ron Añejo Solera',
-    price: 75.00,
+    price: 185000,
     rating: 5,
     category: 'Ron Añejo',
     description: 'Envejecido 15 años | Caribe • Notas de vainilla, cacao y tabaco.',
@@ -15,7 +16,7 @@ const wantedProducts = [
   {
     id: 'wanted-2',
     name: 'Vodka Glacial Pure',
-    price: 45.00,
+    price: 145000,
     rating: 4.5,
     category: 'Vodka Premium',
     description: 'Destilado 5 veces | Rusia • Filtrado en cristal volcánico para una pureza excepcional.',
@@ -25,7 +26,7 @@ const wantedProducts = [
   {
     id: 'wanted-3',
     name: 'Cognac XO Privé',
-    price: 210.00,
+    price: 650000,
     rating: 5,
     category: 'Cognac',
     description: 'Grande Champagne AOC | Francia • Envejecido más de 20 años en barrica de Limusín.',
@@ -35,7 +36,7 @@ const wantedProducts = [
   {
     id: 'wanted-4',
     name: 'Licor de Café Artesanal',
-    price: 38.00,
+    price: 95000,
     rating: 4,
     category: 'Licor',
     description: 'Café de origen colombiano | 20% ABV • Notas dulces y ahumadas con cuerpo aterciopelado.',
@@ -125,7 +126,7 @@ export default function MostWanted({ onSelectProduct }) {
                   </div>
                   <h4 className="font-headline-sm text-on-surface mt-2">{product.name}</h4>
                   <p className="text-xs text-on-surface-variant/60 mt-1 line-clamp-2 px-2">{product.description}</p>
-                  <p className="text-secondary font-label-md mt-2">${product.price.toFixed(2)}</p>
+                  <p className="text-secondary font-label-md mt-2">{formatCOP(product.price)}</p>
                 </div>
 
                 <div className="pt-2" onClick={(e) => e.stopPropagation()}>

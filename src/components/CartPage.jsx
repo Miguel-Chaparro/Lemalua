@@ -2,9 +2,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useCart } from '../context/CartContext';
 import AddressSection from './AddressSection';
 import CheckoutModal from './CheckoutModal';
+import { formatCOP, FREE_SHIPPING_THRESHOLD, SHIPPING_COST } from '../utils/formatPrice';
 
 const TAX_RATE = 0.08;
-const FREE_SHIPPING_THRESHOLD = 100;
 
 export default function CartPage({ onClose }) {
   const { cart, updateQuantity, removeFromCart, clearCart, cartTotal } = useCart();
@@ -36,7 +36,7 @@ export default function CartPage({ onClose }) {
   const discount = promoApplied ? cartTotal * 0.1 : 0;
   const discountedSubtotal = cartTotal - discount;
   const taxes = discountedSubtotal * TAX_RATE;
-  const shipping = discountedSubtotal >= FREE_SHIPPING_THRESHOLD ? 0 : 12;
+  const shipping = discountedSubtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_COST;
   const orderTotal = discountedSubtotal + taxes + shipping;
 
   const handlePromo = () => {
@@ -181,7 +181,7 @@ export default function CartPage({ onClose }) {
                             {item.name ?? item.nombre ?? ''}
                           </h3>
                           <span className="font-label-md text-label-md text-on-surface whitespace-nowrap">
-                            ${(Number(item.price ?? item.precio_venta_base ?? 0) * item.quantity).toFixed(2)}
+                            {formatCOP(Number(item.price ?? item.precio_venta_base ?? 0) * item.quantity)}
                           </span>
                         </div>
 
@@ -194,7 +194,7 @@ export default function CartPage({ onClose }) {
 
                         {/* Unit Price */}
                         <p className="font-label-sm text-label-sm text-secondary mt-1 uppercase tracking-wider">
-                          ${Number(item.price ?? item.precio_venta_base ?? 0).toFixed(2)} / unidad
+                          {formatCOP(item.price ?? item.precio_venta_base ?? 0)} / unidad
                         </p>
 
                         {/* Tags */}
@@ -279,23 +279,23 @@ export default function CartPage({ onClose }) {
                 <div className="space-y-3">
                   <div className="flex justify-between">
                     <span className="font-body-md text-body-md text-on-surface-variant">Subtotal</span>
-                    <span className="font-body-md text-body-md text-on-surface">${cartTotal.toFixed(2)}</span>
+                    <span className="font-body-md text-body-md text-on-surface">{formatCOP(cartTotal)}</span>
                   </div>
                   {promoApplied && (
                     <div className="flex justify-between text-secondary">
                       <span className="font-body-md text-body-md">Descuento (10%)</span>
-                      <span className="font-body-md text-body-md">−${discount.toFixed(2)}</span>
+                      <span className="font-body-md text-body-md">−{formatCOP(discount)}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
                     <span className="font-body-md text-body-md text-on-surface-variant">Envío</span>
                     <span className={`font-body-md text-body-md ${shipping === 0 ? 'text-secondary' : 'text-on-surface'}`}>
-                      {shipping === 0 ? 'Gratis' : `$${shipping.toFixed(2)}`}
+                      {shipping === 0 ? 'Gratis' : formatCOP(shipping)}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="font-body-md text-body-md text-on-surface-variant">Impuestos (8%)</span>
-                    <span className="font-body-md text-body-md text-on-surface">${taxes.toFixed(2)}</span>
+                    <span className="font-body-md text-body-md text-on-surface">{formatCOP(taxes)}</span>
                   </div>
                 </div>
 
@@ -303,7 +303,7 @@ export default function CartPage({ onClose }) {
                 <div className="border-t border-outline-variant/30 pt-4">
                   <div className="flex justify-between items-baseline">
                     <span className="font-headline-sm text-headline-sm text-on-surface">Total</span>
-                    <span className="font-headline-sm text-headline-sm text-secondary">${orderTotal.toFixed(2)}</span>
+                    <span className="font-headline-sm text-headline-sm text-secondary">{formatCOP(orderTotal)}</span>
                   </div>
                 </div>
 
@@ -364,7 +364,7 @@ export default function CartPage({ onClose }) {
                 {/* Shipping Notice */}
                 {shipping > 0 && (
                   <p className="text-center font-label-sm text-label-sm text-on-surface-variant/60">
-                    Añade <span className="text-secondary">${(FREE_SHIPPING_THRESHOLD - cartTotal).toFixed(2)}</span> más para envío gratis.
+                    Añade <span className="text-secondary">{formatCOP(FREE_SHIPPING_THRESHOLD - discountedSubtotal)}</span> más para envío gratis.
                   </p>
                 )}
 

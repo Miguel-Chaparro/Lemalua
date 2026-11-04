@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import CountrySelect from './CountrySelect';
+import { formatCOP } from '../utils/formatPrice';
 
 const API_URL = 'https://billing.dommatos.com/api/public/cotizaciones';
 
@@ -136,7 +137,7 @@ export default function CheckoutModal({ cart, cartTotal, deliveryAddress, onClos
                 <p className="font-body-md text-on-surface-variant text-sm">
                   <span className="text-on-surface font-medium">Total:</span>{' '}
                   <span className="text-secondary font-semibold">
-                    ${Number(result.data.total_cotizacion).toLocaleString('es-CO')}
+                    {formatCOP(result.data.total_cotizacion)}
                   </span>
                 </p>
                 <p className="font-body-md text-on-surface-variant text-sm">
@@ -228,7 +229,7 @@ export default function CheckoutModal({ cart, cartTotal, deliveryAddress, onClos
             <p className="font-body-md text-on-surface-variant text-sm mt-1">
               Completa la información para confirmar tu pedido de{' '}
               <span className="text-secondary font-semibold">
-                ${cartTotal.toLocaleString('es-CO', { minimumFractionDigits: 0 })}
+                {formatCOP(cartTotal)}
               </span>
             </p>
           </div>
@@ -263,7 +264,7 @@ export default function CheckoutModal({ cart, cartTotal, deliveryAddress, onClos
                     <span className="text-on-surface-variant/60 flex-shrink-0">×{item.quantity}</span>
                   </div>
                   <span className="font-label-md text-secondary flex-shrink-0">
-                    ${(Number(item.price ?? item.precio_venta_base ?? 0) * item.quantity).toLocaleString('es-CO')}
+                    {formatCOP(Number(item.price ?? item.precio_venta_base ?? 0) * item.quantity)}
                   </span>
                 </div>
               ))}

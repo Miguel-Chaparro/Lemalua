@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useCart } from '../context/CartContext';
 import { useCatalog } from '../context/CatalogContext';
 import LoadingSpinner from './LoadingSpinner';
+import { formatCOP } from '../utils/formatPrice';
 
 export default function Catalog({ onSelectProduct }) {
   const { addToCart } = useCart();
@@ -15,67 +16,145 @@ export default function Catalog({ onSelectProduct }) {
   const sectionRefs = useRef({});
   const mobileCatsRef = useRef(null);
   const mobileCatBtnRefs = useRef({});
+  const isClickScrollingRef = useRef(false);
+  const clickScrollTimeoutRef = useRef(null);
+
+  // Filtrar categorías que tienen productos para evitar enlaces vacíos
+  const visibleCategories = useMemo(() => {
+    if (products.length === 0) return categories;
+    const withProducts = categories.filter((cat) =>
+      products.some((p) => Number(p.categoria_id) === Number(cat.id))
+    );
+    return withProducts.length > 0 ? withProducts : categories;
+  }, [categories, products]);
 
   // Inicializar categoría activa cuando se carguen
   useEffect(() => {
-    if (categories.length > 0 && !activeCategory) {
-      setActiveCategory(categories[0].id.toString());
+    if (visibleCategories.length > 0 && !activeCategory) {
+      setActiveCategory(visibleCategories[0].id.toString());
     }
-  }, [categories, activeCategory]);
+  }, [visibleCategories, activeCategory]);
 
-  // ── Intersection Observer para resaltar la categoría activa según scroll ──
+  // ── Scroll-Spy para seleccionar automáticamente la categoría activa al hacer scroll ──
   useEffect(() => {
-    if (searchQuery) return; // Deshabilitar durante búsqueda global
-    
-    const observerOptions = {
-      root: null,
-      rootMargin: '-30% 0px -50% 0px',
-      threshold: 0.05
-    };
+    if (isLoadingInitial || searchQuery || visibleCategories.length === 0) return;
 
-    const handleIntersection = (entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          setActiveCategory(entry.target.id.replace('section-', ''));
+    let ticking = false;
+
+    const updateActiveCategory = () => {
+      ticking = false;
+      if (isClickScrollingRef.current) return;
+
+      const orderedSections = visibleCategories
+        .map((cat) => ({
+          id: cat.id.toString(),
+          el: sectionRefs.current[cat.id],
+        }))
+        .filter((item) => Boolean(item.el));
+
+      if (orderedSections.length === 0) return;
+
+      const viewportHeight = window.innerHeight;
+      const isMobile = window.innerWidth < 1024;
+      // Línea de referencia en el viewport (debajo del navbar + barra sticky)
+      const viewportPivot = isMobile
+        ? Math.min(260, viewportHeight * 0.35)
+        : Math.min(320, viewportHeight * 0.38);
+
+      let selectedId = orderedSections[0].id;
+
+      // 1. Seleccionar la última sección cuyo encabezado haya cruzado la línea de lectura
+      for (const { id, el } of orderedSections) {
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= viewportPivot) {
+          selectedId = id;
+        } else {
+          break;
         }
-      });
+      }
+
+      // 2. Si el usuario ya bajó hasta el final del catálogo (la última sección ya cabe entera en pantalla),
+      // aseguramos que las últimas categorías cortas también se seleccionen al llegar a ellas.
+      if (window.scrollY > 60) {
+        const lastSection = orderedSections[orderedSections.length - 1];
+        const lastRect = lastSection.el.getBoundingClientRect();
+        if (lastRect.bottom <= viewportHeight - 20) {
+          for (const { id, el } of orderedSections) {
+            const rect = el.getBoundingClientRect();
+            if (rect.top < viewportHeight * 0.68 && rect.bottom <= viewportHeight - 10) {
+              selectedId = id;
+            }
+          }
+        }
+      }
+
+      setActiveCategory((prev) => (prev !== selectedId ? selectedId : prev));
     };
 
-    const observer = new IntersectionObserver(handleIntersection, observerOptions);
+    const handleScroll = () => {
+      if (!ticking) {
+        window.requestAnimationFrame(updateActiveCategory);
+        ticking = true;
+      }
+    };
 
-    Object.values(sectionRefs.current).forEach((element) => {
-      if (element) observer.observe(element);
-    });
+    // Ejecutar cálculo inicial una vez montadas las secciones
+    updateActiveCategory();
 
-    return () => observer.disconnect();
-  }, [categories, searchQuery]);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll, { passive: true });
 
-  // ── Auto-scroll de la barra mobile para centrar la categoría activa ──
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+    };
+  }, [isLoadingInitial, visibleCategories, products.length, searchQuery]);
+
+  // ── Auto-scroll horizontal de la barra mobile para centrar la categoría activa ──
+  // Usamos container.scrollTo en lugar de scrollIntoView para no interrumpir el scroll vertical
   useEffect(() => {
     if (!activeCategory || !mobileCatsRef.current) return;
+    const container = mobileCatsRef.current;
     const activeBtn = mobileCatBtnRefs.current[activeCategory];
     if (!activeBtn) return;
-    activeBtn.scrollIntoView({
+
+    const targetLeft =
+      activeBtn.offsetLeft - container.clientWidth / 2 + activeBtn.clientWidth / 2;
+    container.scrollTo({
+      left: Math.max(0, targetLeft),
       behavior: 'smooth',
-      block: 'nearest',
-      inline: 'center',
     });
   }, [activeCategory]);
 
   const handleCategoryClick = (categoryId, e) => {
     e.preventDefault();
-    setActiveCategory(categoryId.toString());
+    const catIdStr = categoryId.toString();
+    setActiveCategory(catIdStr);
     setSearchQuery(''); // Limpiar búsqueda si se hace click en una categoría
-    
-    const targetRef = sectionRefs.current[categoryId];
-    if (targetRef) {
-      const offset = 100;
-      const targetPosition = targetRef.getBoundingClientRect().top + window.pageYOffset - offset;
-      window.scrollTo({
-        top: targetPosition,
-        behavior: 'smooth'
-      });
+
+    // Bloquear temporalmente el scroll-spy mientras ocurre el desplazamiento suave
+    isClickScrollingRef.current = true;
+    if (clickScrollTimeoutRef.current) {
+      clearTimeout(clickScrollTimeoutRef.current);
     }
+    clickScrollTimeoutRef.current = setTimeout(() => {
+      isClickScrollingRef.current = false;
+    }, 850);
+
+    // Esperar un frame por si estaba activa una búsqueda y las secciones se acaban de montar
+    requestAnimationFrame(() => {
+      const targetRef = sectionRefs.current[categoryId];
+      if (targetRef) {
+        const isMobile = window.innerWidth < 1024;
+        const offset = isMobile ? 165 : 110;
+        const targetPosition =
+          targetRef.getBoundingClientRect().top + window.scrollY - offset;
+        window.scrollTo({
+          top: Math.max(0, targetPosition),
+          behavior: 'smooth',
+        });
+      }
+    });
   };
 
   const handleAddToCartWithFeedback = (product, e) => {
@@ -143,8 +222,8 @@ export default function Catalog({ onSelectProduct }) {
           ref={mobileCatsRef}
           className="flex items-center gap-2 px-4 py-3 overflow-x-auto scrollbar-none"
         >
-          {categories.map((cat) => {
-            const isHighlighted = activeCategory === cat.id.toString();
+          {visibleCategories.map((cat) => {
+            const isHighlighted = activeCategory === cat.id.toString() && !searchQuery;
             return (
               <button
                 key={cat.id}
@@ -211,8 +290,17 @@ export default function Catalog({ onSelectProduct }) {
                   placeholder="Buscar en la colección..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-surface-container border border-outline-variant/30 text-on-surface pl-10 pr-4 py-3 focus:outline-none focus:border-secondary transition-colors"
+                  className="w-full bg-surface-container border border-outline-variant/30 text-on-surface pl-10 pr-9 py-3 focus:outline-none focus:border-secondary transition-colors"
                 />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-secondary transition-colors flex items-center justify-center"
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <span className="material-symbols-outlined text-base">close</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -220,7 +308,7 @@ export default function Catalog({ onSelectProduct }) {
               Categorías
             </h3>
             <ul className="space-y-4">
-              {categories.map((cat, index) => {
+              {visibleCategories.map((cat, index) => {
                 const catIdStr = cat.id.toString();
                 const isActive = activeCategory === catIdStr && !searchQuery;
                 const formatNumber = (num) => num < 10 ? `0${num}` : num;
@@ -228,15 +316,17 @@ export default function Catalog({ onSelectProduct }) {
                   <li key={cat.id}>
                     <a
                       onClick={(e) => handleCategoryClick(cat.id, e)}
-                      className={`font-headline-sm text-headline-sm hover:text-secondary transition-colors flex items-center justify-between group cursor-pointer ${
-                        isActive ? 'text-secondary font-medium' : 'text-on-surface-variant'
+                      className={`font-headline-sm text-headline-sm hover:text-secondary transition-all duration-300 flex items-center justify-between group cursor-pointer border-l-2 py-0.5 ${
+                        isActive
+                          ? 'text-secondary font-medium border-secondary pl-3'
+                          : 'text-on-surface-variant border-transparent pl-0 hover:pl-2'
                       }`}
                       href={`#section-${cat.id}`}
                     >
-                      {cat.nombre}
+                      <span>{cat.nombre}</span>
                       <span 
                         className={`text-label-sm transition-all duration-300 ${
-                          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                          isActive ? 'opacity-100 text-secondary' : 'opacity-0 group-hover:opacity-100'
                         }`}
                       >
                         {formatNumber(index + 1)}
@@ -318,8 +408,8 @@ export default function Catalog({ onSelectProduct }) {
             </section>
           ) : (
             /* Mostrar por categorías */
-            categories.map(category => {
-              const categoryProducts = getSortedProducts(products.filter(p => p.categoria_id === category.id));
+            visibleCategories.map(category => {
+              const categoryProducts = getSortedProducts(products.filter(p => Number(p.categoria_id) === Number(category.id)));
               if (categoryProducts.length === 0) return null;
 
               const isBento = category.nombre.toLowerCase().includes('temporada') || category.nombre.toLowerCase().includes('oferta') || category.nombre.toLowerCase().includes('rara');
@@ -329,7 +419,7 @@ export default function Catalog({ onSelectProduct }) {
                   key={category.id}
                   id={`section-${category.id}`}
                   ref={(el) => sectionRefs.current[category.id] = el}
-                  className="mb-20 scroll-mt-24 transition-all duration-1000"
+                  className="mb-20 scroll-mt-40 lg:scroll-mt-28 transition-all duration-1000"
                 >
                   <div className="flex flex-col md:flex-row md:items-baseline justify-between gap-4 mb-10 border-b border-outline-variant/10 pb-4">
                     <h2 className={`font-display-lg text-[32px] md:text-headline-md ${isBento ? 'text-secondary' : ''}`}>
@@ -466,7 +556,7 @@ function ProductCard({ product, isAdded, onSelectProduct, handleAddToCartWithFee
           {product.nombre}
         </h3>
         <span className="text-secondary font-semibold text-[13px]">
-          ${Number(product.precio_venta_base).toFixed(2)}
+          {formatCOP(product.precio_venta_base)}
         </span>
       </div>
     </div>
@@ -533,7 +623,7 @@ function BentoGrid({ products, addedProductIds, onSelectProduct, handleAddToCart
             </p>
             <div className="pt-4 flex items-center justify-between" onClick={(e) => e.stopPropagation()}>
               <span className="font-headline-sm text-headline-sm text-secondary">
-                ${Number(bentoProduct.precio_venta_base).toFixed(2)}
+                {formatCOP(bentoProduct.precio_venta_base)}
               </span>
               <button 
                 onClick={(e) => handleAddToCartWithFeedback(bentoProduct, e)}
@@ -578,7 +668,7 @@ function BentoGrid({ products, addedProductIds, onSelectProduct, handleAddToCart
                       {product.nombre}
                     </h4>
                     <p className="text-secondary font-headline-sm text-headline-sm mt-2">
-                      ${Number(product.precio_venta_base).toFixed(2)}
+                      {formatCOP(product.precio_venta_base)}
                     </p>
                     <button 
                       onClick={(e) => {

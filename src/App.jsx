@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Routes, Route, useLocation } from 'react-router-dom';
 import { CartProvider } from './context/CartContext';
 import { CatalogProvider } from './context/CatalogContext';
 import Navbar from './components/Navbar';
@@ -18,6 +18,25 @@ import PromotionsPage from './pages/PromotionsPage';
 import TopSellersPage from './pages/TopSellersPage';
 import HistoriaPage from './pages/HistoriaPage';
 
+function ScrollToTop() {
+  const { pathname, hash } = useLocation();
+
+  useEffect(() => {
+    if (hash) {
+      const target = document.querySelector(hash);
+      if (target) {
+        setTimeout(() => {
+          target.scrollIntoView({ behavior: 'smooth' });
+        }, 100);
+        return;
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [pathname, hash]);
+
+  return null;
+}
+
 export default function App() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -26,6 +45,7 @@ export default function App() {
   return (
     <CatalogProvider>
       <CartProvider>
+        <ScrollToTop />
         <div className="min-h-screen bg-background text-on-surface font-body-md selection:bg-secondary selection:text-primary-container">
 
         {/* Navbar global */}
