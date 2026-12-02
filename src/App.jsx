@@ -17,6 +17,7 @@ import CatalogPage from './pages/CatalogPage';
 import PromotionsPage from './pages/PromotionsPage';
 import TopSellersPage from './pages/TopSellersPage';
 import HistoriaPage from './pages/HistoriaPage';
+import RockolaPage from './pages/RockolaPage';
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -41,6 +42,17 @@ export default function App() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
+  const location = useLocation();
+  const isRockolaRoute = location.pathname.startsWith('/musica');
+
+  if (isRockolaRoute) {
+    return (
+      <Routes>
+        <Route path="/musica/:token" element={<RockolaPage />} />
+        <Route path="/musica" element={<RockolaPage />} />
+      </Routes>
+    );
+  }
 
   return (
     <CatalogProvider>
