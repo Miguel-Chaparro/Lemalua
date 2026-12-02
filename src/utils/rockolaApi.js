@@ -1,25 +1,28 @@
 const BILLING_BASE = (import.meta.env.VITE_BILLING_API_URL || 'https://billing.dommatos.com').replace(/\/+$/, '');
 
-function resolveEmpresaHostHeader() {
-  if (typeof window === 'undefined') return 'lemalua.com';
+function isLocalDevHost() {
+  if (typeof window === 'undefined') return false;
   const hostname = window.location.hostname.toLowerCase();
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return 'lemalua.com';
-  }
-  return hostname;
+  return hostname === 'localhost' || hostname === '127.0.0.1';
+}
+
+function appendLocalEmpresaParam(path) {
+  if (!isLocalDevHost()) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}empresa_host=lemalua.com`;
 }
 
 async function rockolaFetch(path, { token, method = 'GET', body } = {}) {
-  const headers = {
-    'Content-Type': 'application/json',
-    'X-Empresa-Host': resolveEmpresaHostHeader(),
-  };
-
+  const headers = {};
+  if (body) {
+    headers['Content-Type'] = 'application/json';
+  }
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${BILLING_BASE}/api/public/rockola${path}`, {
+  const finalPath = appendLocalEmpresaParam(path);
+  const res = await fetch(`${BILLING_BASE}/api/public/rockola${finalPath}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
