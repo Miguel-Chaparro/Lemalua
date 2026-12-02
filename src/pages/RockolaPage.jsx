@@ -23,6 +23,25 @@ function formatCOP(amount) {
   }).format(Number(amount) || 0);
 }
 
+function AudioSpectrum({ className = '' }) {
+  const delays = ['0s', '0.18s', '0.35s', '0.12s', '0.28s'];
+  const heights = ['h-3', 'h-4', 'h-3.5', 'h-4', 'h-2.5'];
+  return (
+    <span
+      className={`inline-flex items-end gap-[2px] h-4 shrink-0 ${className}`}
+      aria-label="Sonando"
+    >
+      {delays.map((delay, idx) => (
+        <span
+          key={delay}
+          style={{ animationDelay: delay }}
+          className={`w-[3px] ${heights[idx]} rounded-full bg-emerald-400 audio-spectrum-bar`}
+        />
+      ))}
+    </span>
+  );
+}
+
 export default function RockolaPage() {
   const { token: paramToken } = useParams();
   const [searchParams] = useSearchParams();
@@ -250,16 +269,8 @@ export default function RockolaPage() {
     );
   }
 
-  const activeQueueCounts = new Map();
-  if (colaData.sonando_ahora?.youtube_video_id) {
-    activeQueueCounts.set(colaData.sonando_ahora.youtube_video_id, 1);
-  }
-  for (const item of colaData.cola_tv || []) {
-    activeQueueCounts.set(
-      item.youtube_video_id,
-      (activeQueueCounts.get(item.youtube_video_id) || 0) + 1
-    );
-  }
+  const waitingInQueueIds = new Set((colaData.cola_tv || []).map((c) => c.youtube_video_id));
+  const totalColaActiva = (colaData.cola_tv || []).length + (colaData.sonando_ahora ? 1 : 0);
 
   return (
     <div className="min-h-screen bg-[#121414] text-[#e3e2e2] pb-24 overflow-x-hidden">
@@ -333,7 +344,7 @@ export default function RockolaPage() {
         <div className="max-w-3xl mx-auto px-2 sm:px-4 grid grid-cols-3 border-t border-[#444748]/40">
           {[
             { id: 'buscar', label: 'Buscar' },
-            { id: 'cola', label: `Cola (${(colaData.cola_tv || []).length})` },
+            { id: 'cola', label: `Cola (${totalColaActiva})` },
             { id: 'mias', label: `Mis Pedidos (${(colaData.mis_canciones || []).length})` },
           ].map((t) => (
             <button
@@ -367,8 +378,8 @@ export default function RockolaPage() {
               </span>
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-widest text-[#e9c176] font-semibold mb-0.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-emerald-300 font-semibold mb-0.5">
+                <AudioSpectrum />
                 <span className="truncate">
                   Sonando en {sesion?.televisor?.nombre || 'TV'}
                 </span>
@@ -435,21 +446,25 @@ export default function RockolaPage() {
 
             <div className="space-y-3">
               {searchResults.map((video) => {
-                const countInQueue =
-                  activeQueueCounts.get(video.youtube_video_id) ??
-                  (video.veces_en_cola || (video.ya_en_cola ? 1 : 0));
-                const enCola = countInQueue > 0;
+                const enEsperaCola =
+                  Boolean(video.en_espera_cola) || waitingInQueueIds.has(video.youtube_video_id);
+                const sonandoAhora =
+                  Boolean(video.sonando_ahora) ||
+                  colaData.sonando_ahora?.youtube_video_id === video.youtube_video_id;
+
                 const disabled =
                   video.excede_duracion ||
+                  enEsperaCola ||
                   creditosDisponibles < 1 ||
                   submittingId === video.youtube_video_id;
 
                 let buttonLabel = 'Pedir · 1 crédito';
                 if (submittingId === video.youtube_video_id) buttonLabel = 'Agregando...';
+                else if (enEsperaCola) buttonLabel = 'En espera en cola';
                 else if (video.es_en_vivo) buttonLabel = 'En vivo no permitido';
                 else if (video.excede_duracion) buttonLabel = `Supera ${maxMin} min`;
                 else if (creditosDisponibles < 1) buttonLabel = 'Sin créditos';
-                else if (enCola) buttonLabel = 'Volver a pedir · 1 crédito';
+                else if (sonandoAhora) buttonLabel = 'Volver a pedir · 1 crédito';
 
                 return (
                   <div
@@ -473,9 +488,14 @@ export default function RockolaPage() {
                           {video.titulo}
                         </h3>
                         <p className="text-xs text-[#c4c7c7] truncate mt-1">{video.canal}</p>
-                        {enCola && (
+                        {enEsperaCola && (
                           <span className="inline-flex items-center mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#604403]/60 text-[#ffdea5] border border-[#e9c176]/40">
-                            En cola ({countInQueue}) · Se agregará al final
+                            Ya está en espera en la cola
+                          </span>
+                        )}
+                        {!enEsperaCola && sonandoAhora && (
+                          <span className="inline-flex items-center gap-1.5 mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">
+                            <AudioSpectrum /> Sonando ahora
                           </span>
                         )}
                       </div>
@@ -488,7 +508,7 @@ export default function RockolaPage() {
                       className={`w-full sm:w-auto min-h-[42px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition shrink-0 ${
                         disabled
                           ? 'bg-[#292a2a] text-[#8e9192] cursor-not-allowed'
-                          : enCola
+                          : sonandoAhora
                             ? 'bg-[#2a2210] text-[#ffdea5] border border-[#e9c176]/60 hover:bg-[#604403]/70'
                             : 'bg-[#e9c176] text-[#261900] hover:bg-[#ffdea5]'
                       }`}
@@ -502,12 +522,51 @@ export default function RockolaPage() {
           </section>
         )}
 
-        {/* TAB 2: COLA ACTIVA DEL TV (solo canciones pendientes por sonar) */}
+        {/* TAB 2: COLA ACTIVA DEL TV (sonando ahora + canciones pendientes por sonar) */}
         {activeTab === 'cola' && (
           <section className="space-y-3">
-            {(colaData.cola_tv || []).length === 0 ? (
+            {colaData.sonando_ahora && (
+              <div className="rounded-2xl p-3 flex items-start gap-3 border border-emerald-500/50 bg-emerald-950/20">
+                <div className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0 mt-0.5">
+                  <AudioSpectrum />
+                </div>
+
+                <div className="relative w-24 aspect-video rounded-xl overflow-hidden shrink-0 bg-[#0d0e0f]">
+                  <img
+                    src={colaData.sonando_ahora.thumbnail_url}
+                    alt={colaData.sonando_ahora.titulo}
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute bottom-1 right-1 bg-black/80 text-[10px] font-medium px-1.5 py-0.5 rounded text-white">
+                    {formatDuration(colaData.sonando_ahora.duracion_seg)}
+                  </span>
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                      Sonando ahora
+                    </span>
+                  </div>
+                  <p className="text-sm font-semibold text-[#e3e2e2] line-clamp-2 leading-snug">
+                    {colaData.sonando_ahora.titulo}
+                  </p>
+                  <p className="text-[11px] font-medium mt-1 text-[#e9c176]">
+                    {colaData.sonando_ahora.es_mi_mesa
+                      ? 'Tu mesa'
+                      : colaData.sonando_ahora.referencia_mesa}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {(colaData.cola_tv || []).length === 0 && !colaData.sonando_ahora ? (
               <div className="bg-[#1a1c1c] border border-[#444748]/50 rounded-2xl p-8 text-center text-sm text-[#c4c7c7]">
                 No hay canciones en espera en el televisor. ¡Sé el primero en pedir una!
+              </div>
+            ) : (colaData.cola_tv || []).length === 0 ? (
+              <div className="bg-[#1a1c1c] border border-[#444748]/50 rounded-2xl p-5 text-center text-xs sm:text-sm text-[#c4c7c7]">
+                No hay más canciones en espera después de la actual. ¡Pide la siguiente!
               </div>
             ) : (
               (colaData.cola_tv || []).map((item, idx) => (
@@ -586,13 +645,21 @@ export default function RockolaPage() {
                   badgeLabel = item.credito_devuelto ? 'Retirada (+1 crédito)' : 'Retirada';
                 }
 
+                const isWaitingInQueue =
+                  item.estado === 'en_cola' || waitingInQueueIds.has(item.youtube_video_id);
                 const canRepeat =
-                  creditosDisponibles >= 1 && submittingId !== item.youtube_video_id;
+                  !isWaitingInQueue &&
+                  creditosDisponibles >= 1 &&
+                  submittingId !== item.youtube_video_id;
 
                 return (
                   <div
                     key={item.id}
-                    className="bg-[#1a1c1c] border border-[#444748]/50 rounded-2xl p-3 flex flex-col gap-2.5"
+                    className={`bg-[#1a1c1c] border rounded-2xl p-3 flex flex-col gap-2.5 ${
+                      item.estado === 'reproduciendo'
+                        ? 'border-emerald-500/50 bg-emerald-950/15'
+                        : 'border-[#444748]/50'
+                    }`}
                   >
                     <div className="flex items-start gap-3">
                       <div className="relative w-24 aspect-video rounded-xl overflow-hidden shrink-0 bg-[#0d0e0f]">
@@ -614,8 +681,9 @@ export default function RockolaPage() {
 
                         <div className="flex flex-wrap items-center gap-1.5 mt-2">
                           <span
-                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${badgeClass}`}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${badgeClass}`}
                           >
+                            {item.estado === 'reproduciendo' && <AudioSpectrum />}
                             {badgeLabel}
                           </span>
 
@@ -642,9 +710,11 @@ export default function RockolaPage() {
                         >
                           {submittingId === item.youtube_video_id
                             ? 'Agregando...'
-                            : creditosDisponibles < 1
-                              ? 'Sin créditos para repetir'
-                              : 'Volver a pedir · 1 crédito'}
+                            : isWaitingInQueue
+                              ? 'En espera en cola'
+                              : creditosDisponibles < 1
+                                ? 'Sin créditos para repetir'
+                                : 'Volver a pedir · 1 crédito'}
                         </button>
                       </div>
                     )}
