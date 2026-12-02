@@ -59,3 +59,11 @@ export function agregarCancionACola(token, youtubeVideoId) {
     body: { youtube_video_id: youtubeVideoId },
   });
 }
+
+export function comprarPaqueteCreditos(token, paqueteId) {
+  return rockolaFetch('/creditos/comprar', {
+    token,
+    method: 'POST',
+    body: { paquete_id: paqueteId },
+  });
+}

@@ -5,7 +5,41 @@ import {
   buscarYoutube,
   getRockolaSesion,
   agregarCancionACola,
+  comprarPaqueteCreditos,
 } from '../utils/rockolaApi';
+
+const DEFAULT_CREDIT_PACKAGES = [
+  {
+    id: 'pack_1',
+    nombre: '1 Crédito Musical',
+    creditos: 1,
+    precio: 1000,
+    ahorro: 0,
+    descripcion: 'Ideal para pedir una canción ahora',
+    destacado: false,
+    maximo: false,
+  },
+  {
+    id: 'pack_4',
+    nombre: 'Paquete 4 Créditos',
+    creditos: 4,
+    precio: 3000,
+    ahorro: 1000,
+    descripcion: 'Ahorras $1.000 frente al valor unitario',
+    destacado: true,
+    maximo: false,
+  },
+  {
+    id: 'pack_10',
+    nombre: 'Paquete 10 Créditos',
+    creditos: 10,
+    precio: 8000,
+    ahorro: 2000,
+    descripcion: 'Paquete máximo · Ahorras $2.000',
+    destacado: false,
+    maximo: true,
+  },
+];
 
 function formatDuration(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -57,12 +91,14 @@ export default function RockolaPage() {
     creditos_disponibles: 0,
   });
 
-  const [activeTab, setActiveTab] = useState('buscar'); // 'buscar' | 'cola' | 'mias'
+  const [activeTab, setActiveTab] = useState('buscar'); // 'buscar' | 'cola' | 'mias' | 'creditos'
   const [queryInput, setQueryInput] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [submittingId, setSubmittingId] = useState(null);
+  const [packageToConfirm, setPackageToConfirm] = useState(null);
+  const [buyingPackage, setBuyingPackage] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'ok' | 'err', text: string }
 
   const handleBlockedError = useCallback((err) => {
@@ -207,8 +243,59 @@ export default function RockolaPage() {
     }
   };
 
+  const handleConfirmarCompraPaquete = async () => {
+    if (!packageToConfirm || buyingPackage) return;
+    setBuyingPackage(true);
+    setFeedback(null);
+    try {
+      const res = await comprarPaqueteCreditos(qrToken, packageToConfirm.id);
+      setSesion((prev) =>
+        prev
+          ? {
+              ...prev,
+              creditos: res.creditos || prev.creditos,
+              cuenta: {
+                ...prev.cuenta,
+                total_acumulado:
+                  res.total_acumulado !== undefined
+                    ? res.total_acumulado
+                    : prev.cuenta?.total_acumulado,
+              },
+            }
+          : prev
+      );
+      setColaData((prev) => ({
+        ...prev,
+        creditos_disponibles:
+          res.creditos?.disponibles ?? prev.creditos_disponibles,
+      }));
+      setFeedback({
+        type: 'ok',
+        text: `¡Listo! Se cargaron ${packageToConfirm.creditos} ${
+          packageToConfirm.creditos === 1 ? 'crédito' : 'créditos'
+        } (${formatCOP(packageToConfirm.precio)}) a la cuenta de tu mesa.`,
+      });
+      setPackageToConfirm(null);
+      await refreshAll({ silent: true });
+    } catch (err) {
+      if (!handleBlockedError(err)) {
+        setFeedback({
+          type: 'err',
+          text: err.message || 'No se pudo cargar el paquete de créditos.',
+        });
+      }
+      setPackageToConfirm(null);
+    } finally {
+      setBuyingPackage(false);
+    }
+  };
+
   const creditosDisponibles =
     sesion?.creditos?.disponibles ?? colaData?.creditos_disponibles ?? 0;
+  const paquetesCreditos =
+    Array.isArray(sesion?.paquetes_creditos) && sesion.paquetes_creditos.length > 0
+      ? sesion.paquetes_creditos
+      : DEFAULT_CREDIT_PACKAGES;
   const maxMin = Math.max(1, Math.round((sesion?.reglas?.max_duracion_seg || 420) / 60));
 
   if (loading) {
@@ -297,14 +384,20 @@ export default function RockolaPage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="bg-[#604403]/55 border border-[#e9c176]/60 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[68px]">
-              <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-[#ffdea5] leading-none mb-0.5">
-                Créditos
+            <button
+              type="button"
+              onClick={() => setActiveTab('creditos')}
+              title="Comprar paquetes de créditos"
+              className="bg-[#604403]/55 hover:bg-[#604403]/80 border border-[#e9c176]/60 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[74px] transition cursor-pointer"
+            >
+              <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-[#ffdea5] leading-none mb-0.5 flex items-center justify-center gap-1">
+                <span>Créditos</span>
+                <span className="text-[#e9c176] font-bold">+</span>
               </div>
               <div className="text-base sm:text-lg font-bold leading-none text-[#e9c176]">
                 {creditosDisponibles}
               </div>
-            </div>
+            </button>
             <Link
               to="/catalogo"
               className="hidden sm:inline-flex px-3 py-2 rounded-xl border border-[#444748] text-xs text-[#c4c7c7] hover:border-[#e9c176] hover:text-[#e9c176] transition"
@@ -341,11 +434,12 @@ export default function RockolaPage() {
         </div>
 
         {/* Tabs táctiles cómodas en celular */}
-        <div className="max-w-3xl mx-auto px-2 sm:px-4 grid grid-cols-3 border-t border-[#444748]/40">
+        <div className="max-w-3xl mx-auto px-2 sm:px-4 grid grid-cols-4 border-t border-[#444748]/40">
           {[
             { id: 'buscar', label: 'Buscar' },
             { id: 'cola', label: `Cola (${totalColaActiva})` },
-            { id: 'mias', label: `Mis Pedidos (${(colaData.mis_canciones || []).length})` },
+            { id: 'mias', label: `Pedidos (${(colaData.mis_canciones || []).length})` },
+            { id: 'creditos', label: 'Créditos' },
           ].map((t) => (
             <button
               key={t.id}
@@ -433,8 +527,17 @@ export default function RockolaPage() {
             </form>
 
             {creditosDisponibles <= 0 && (
-              <div className="bg-[#1a1c1c] border border-[#e9c176]/30 rounded-xl p-3.5 text-xs text-[#ffdea5] leading-relaxed">
-                Actualmente tienes <strong>0 créditos</strong>. Pide nuevos productos en tu mesa o solicita créditos al mesero para seguir agregando canciones.
+              <div className="bg-[#1a1c1c] border border-[#e9c176]/30 rounded-xl p-3.5 text-xs text-[#ffdea5] leading-relaxed flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <span>
+                  Actualmente tienes <strong>0 créditos</strong>. Pide nuevos productos en tu mesa o compra un paquete desde aquí para cargarlo a tu cuenta.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('creditos')}
+                  className="px-3.5 py-2 rounded-lg bg-[#e9c176] text-[#261900] font-semibold text-xs hover:bg-[#ffdea5] transition shrink-0"
+                >
+                  Comprar paquetes de créditos
+                </button>
               </div>
             )}
 
@@ -724,7 +827,169 @@ export default function RockolaPage() {
             )}
           </section>
         )}
+
+        {/* TAB 4: PAQUETES DE CRÉDITOS CON CARGO A MESA */}
+        {activeTab === 'creditos' && (
+          <section className="space-y-4">
+            <div className="bg-[#1a1c1c] border border-[#e9c176]/40 rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-[#c4c7c7]">
+                    Saldo actual en tu mesa
+                  </p>
+                  <p className="text-2xl font-bold text-[#e9c176]">
+                    {creditosDisponibles} {creditosDisponibles === 1 ? 'crédito' : 'créditos'} disponibles
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] uppercase tracking-wider text-[#c4c7c7]">
+                    Cuenta {sesion?.cuenta?.referencia_mesa || 'Mesa'}
+                  </p>
+                  <p className="text-base font-semibold text-[#ffdea5]">
+                    {formatCOP(sesion?.cuenta?.total_acumulado || 0)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 text-[11px] text-[#c4c7c7] pt-2 border-t border-[#444748]/40">
+                <span className="px-2.5 py-1 rounded-full bg-[#121414] border border-[#444748]/60">
+                  Por consumo: <strong className="text-[#e3e2e2]">{sesion?.creditos?.auto_ganados ?? 0}</strong>
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[#121414] border border-[#444748]/60">
+                  Comprados: <strong className="text-[#e9c176]">{sesion?.creditos?.comprados ?? 0}</strong>
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[#121414] border border-[#444748]/60">
+                  Cortesía / mesero: <strong className="text-[#e3e2e2]">{sesion?.creditos?.manuales ?? 0}</strong>
+                </span>
+              </div>
+
+              <div className="bg-[#121414] border border-[#444748]/60 rounded-xl p-3 text-xs text-[#c4c7c7] leading-relaxed">
+                También ganas{' '}
+                <strong className="text-[#e9c176]">
+                  {sesion?.reglas?.creditos_por_bloque ?? 2} créditos gratis por cada{' '}
+                  {formatCOP(sesion?.reglas?.monto_por_bloque ?? 5000)}
+                </strong>{' '}
+                en pedidos de comida y bebida a tu mesa. Si quieres más créditos al instante, elige un paquete (se cargará a la cuenta de tu mesa como{' '}
+                <strong className="text-[#ffdea5]">Créditos Rockola</strong>).
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {paquetesCreditos.map((pkg) => (
+                <div
+                  key={pkg.id}
+                  className={`rounded-2xl p-4 flex flex-col justify-between gap-3 border transition ${
+                    pkg.destacado
+                      ? 'bg-gradient-to-b from-[#2a2210] to-[#1a1c1c] border-[#e9c176]/70 shadow-lg'
+                      : 'bg-[#1a1c1c] border-[#444748]/70'
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[#e9c176]">
+                        {pkg.creditos} {pkg.creditos === 1 ? 'crédito' : 'créditos'}
+                      </span>
+                      {pkg.destacado && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#e9c176] text-[#261900]">
+                          Más pedido
+                        </span>
+                      )}
+                      {pkg.maximo && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                          Máximo
+                        </span>
+                      )}
+                    </div>
+
+                    <h3 className="text-base font-bold text-[#ffdea5]">{pkg.nombre}</h3>
+                    <p className="text-2xl font-extrabold text-[#e3e2e2]">
+                      {formatCOP(pkg.precio)}
+                    </p>
+                    <p className="text-xs text-[#c4c7c7] leading-snug">{pkg.descripcion}</p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={buyingPackage}
+                    onClick={() => setPackageToConfirm(pkg)}
+                    className={`w-full min-h-[42px] px-4 py-2.5 rounded-xl text-sm font-semibold transition ${
+                      pkg.destacado
+                        ? 'bg-[#e9c176] text-[#261900] hover:bg-[#ffdea5]'
+                        : 'bg-[#2a2210] text-[#ffdea5] border border-[#e9c176]/60 hover:bg-[#604403]/70'
+                    } disabled:opacity-50`}
+                  >
+                    Pedir paquete
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {feedback?.type === 'ok' && (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('buscar')}
+                  className="px-5 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] font-semibold text-sm hover:bg-[#ffdea5] transition"
+                >
+                  Ir a buscar canciones
+                </button>
+              </div>
+            )}
+          </section>
+        )}
       </main>
+
+      {/* Modal de confirmación para cargar paquete a la cuenta */}
+      {packageToConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/60 rounded-2xl p-5 space-y-4 shadow-2xl">
+            <div>
+              <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-semibold">
+                Confirmar pedido de créditos
+              </p>
+              <h2 className="font-headline-sm text-xl text-[#ffdea5] mt-1">
+                {packageToConfirm.nombre}
+              </h2>
+            </div>
+
+            <div className="bg-[#121414] border border-[#444748]/70 rounded-xl p-3.5 space-y-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[#c4c7c7]">Recibes al instante</span>
+                <strong className="text-[#e9c176]">
+                  +{packageToConfirm.creditos}{' '}
+                  {packageToConfirm.creditos === 1 ? 'crédito' : 'créditos'}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#c4c7c7]">Se cargará a {sesion?.cuenta?.referencia_mesa || 'tu mesa'}</span>
+                <strong className="text-[#ffdea5]">{formatCOP(packageToConfirm.precio)}</strong>
+              </div>
+              <p className="text-[11px] text-[#8e9192] pt-1 border-t border-[#444748]/40">
+                Aparecerá en la cuenta de tu mesa bajo el ítem <strong>Créditos Rockola</strong>.
+              </p>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row gap-2.5">
+              <button
+                type="button"
+                disabled={buyingPackage}
+                onClick={() => setPackageToConfirm(null)}
+                className="w-full sm:w-auto flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-[#444748] text-sm font-medium text-[#c4c7c7] hover:text-white transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={buyingPackage}
+                onClick={handleConfirmarCompraPaquete}
+                className="w-full sm:w-auto flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] text-sm font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
+              >
+                {buyingPackage ? 'Cargando a tu mesa...' : 'Confirmar y cargar a mi mesa'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
