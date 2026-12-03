@@ -303,6 +303,9 @@ export default function RockolaPage() {
       : DEFAULT_CREDIT_PACKAGES
     : [];
   const maxMin = Math.max(1, Math.round((sesion?.reglas?.max_duracion_seg || 420) / 60));
+  const cartaMesaUrl = qrToken
+    ? `/catalogo?modo=mesa&rockola=${encodeURIComponent(qrToken)}`
+    : '/catalogo?modo=mesa';
 
   useEffect(() => {
     if (!permitirCompraCreditos && activeTab === 'creditos') {
@@ -350,7 +353,7 @@ export default function RockolaPage() {
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Link
-              to="/catalogo"
+              to="/catalogo?modo=mesa"
               className="px-5 py-3 rounded-xl bg-[#e9c176] text-[#261900] font-semibold text-sm hover:bg-[#ffdea5] transition"
             >
               Ver Carta y Licores
@@ -437,7 +440,7 @@ export default function RockolaPage() {
               </div>
             )}
             <Link
-              to="/catalogo"
+              to={cartaMesaUrl}
               className="hidden sm:inline-flex px-3 py-2 rounded-xl border border-[#444748] text-xs text-[#c4c7c7] hover:border-[#e9c176] hover:text-[#e9c176] transition"
             >
               Ver Carta
@@ -458,7 +461,7 @@ export default function RockolaPage() {
             · Máx {maxMin} min
           </span>
           <div className="flex items-center gap-3 shrink-0">
-            <Link to="/catalogo" className="sm:hidden text-[#c4c7c7] hover:text-[#e9c176]">
+            <Link to={cartaMesaUrl} className="sm:hidden text-[#c4c7c7] hover:text-[#e9c176]">
               Carta
             </Link>
             <button

@@ -14,6 +14,7 @@ export default function ProductModal({ product, onClose }) {
   const [added, setAdded] = useState(false);
   const [visible, setVisible] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [imgError, setImgError] = useState(false);
 
   // ── Determine if this product is already in the cart ──
   const cartItem = cart.find((i) => i.id === product?.id);
@@ -25,6 +26,7 @@ export default function ProductModal({ product, onClose }) {
       setQuantity(1);
       setAdded(false);
       setImageLoaded(false);
+      setImgError(false);
       requestAnimationFrame(() => setVisible(true));
     }
   }, [product]);
@@ -60,9 +62,15 @@ export default function ProductModal({ product, onClose }) {
 
   if (!product) return null;
 
-  // Normalizar campos: soporte para datos de API (precio_venta_base)
-  // y datos legacy del catálogo estático (price)
-  const price = Number(product.price ?? product.precio_venta_base ?? 0);
+  // Normalizar campos: soporte para modo mesa (precio_venta_mesa) y catálogo de domicilios (precio_venta_base)
+  const isMesaMode = Boolean(product?._mesaMode);
+  const price = Number(
+    product.price ??
+      (isMesaMode && Number(product.precio_venta_mesa) > 0
+        ? product.precio_venta_mesa
+        : product.precio_venta_base) ??
+      0
+  );
   const oldPrice = product.oldPrice
     ? Number(product.oldPrice)
     : product.precio_anterior
@@ -154,17 +162,29 @@ export default function ProductModal({ product, onClose }) {
               </span>
             )}
 
-            <img
-              src={image}
-              alt={name}
-              className="relative z-10 max-h-full w-full object-cover md:object-contain p-0 md:p-10"
-              style={{
-                opacity: imageLoaded ? 1 : 0,
-                transform: imageLoaded ? 'scale(1)' : 'scale(0.92)',
-                transition: 'opacity 0.7s ease, transform 0.7s cubic-bezier(0.16,1,0.3,1)',
-              }}
-              onLoad={() => setImageLoaded(true)}
-            />
+            {image && !imgError ? (
+              <img
+                src={image}
+                alt={name}
+                className="relative z-10 max-h-full w-full object-cover md:object-contain p-0 md:p-10"
+                style={{
+                  opacity: imageLoaded ? 1 : 0,
+                  transform: imageLoaded ? 'scale(1)' : 'scale(0.92)',
+                  transition: 'opacity 0.7s ease, transform 0.7s cubic-bezier(0.16,1,0.3,1)',
+                }}
+                onLoad={() => setImageLoaded(true)}
+                onError={() => setImgError(true)}
+              />
+            ) : (
+              <div className="relative z-10 flex flex-col items-center justify-center p-10 text-center">
+                <span className="material-symbols-outlined text-6xl text-secondary/50 mb-3">
+                  local_bar
+                </span>
+                <span className="font-label-sm text-label-sm uppercase tracking-widest text-on-surface-variant">
+                  {name}
+                </span>
+              </div>
+            )}
 
             {/* Gradient overlay at bottom */}
             <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-surface-container-lowest to-transparent pointer-events-none" />
@@ -247,7 +267,7 @@ export default function ProductModal({ product, onClose }) {
 
             {/* Price Block */}
             <div
-              className="flex items-end gap-4 mb-8"
+              className="flex flex-wrap items-center gap-3 mb-8"
               style={{
                 opacity: visible ? 1 : 0,
                 transform: visible ? 'translateY(0)' : 'translateY(10px)',
@@ -257,6 +277,11 @@ export default function ProductModal({ product, onClose }) {
               <span className="font-headline-md text-headline-md text-secondary">
                 {formatCOP(price)}
               </span>
+              {isMesaMode && (
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-secondary/15 text-secondary border border-secondary/40">
+                  Precio en mesa
+                </span>
+              )}
               {oldPrice && (
                 <>
                   <span className="font-body-md text-body-md text-on-surface-variant/50 line-through">
@@ -269,7 +294,28 @@ export default function ProductModal({ product, onClose }) {
               )}
             </div>
 
-            {/* Quantity + Add to Cart */}
+            {/* Quantity + Add to Cart (domicilio) or Mesa info */}
+            {isMesaMode ? (
+              <div
+                className="mt-auto space-y-4"
+                style={{
+                  opacity: visible ? 1 : 0,
+                  transform: visible ? 'translateY(0)' : 'translateY(16px)',
+                  transition: 'opacity 0.45s 0.35s ease, transform 0.45s 0.35s ease',
+                }}
+              >
+                <div className="p-4 rounded-xl bg-surface-container-low border border-secondary/30 text-sm text-on-surface-variant leading-relaxed">
+                  <strong className="text-secondary">Precio de carta en mesa ·</strong> Solicita este producto a tu mesero para agregarlo a la cuenta de tu mesa.
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="w-full py-3.5 font-label-md text-label-md uppercase tracking-widest border border-secondary text-secondary hover:bg-secondary/10 transition-all duration-300"
+                >
+                  Cerrar
+                </button>
+              </div>
+            ) : (
             <div
               className="mt-auto space-y-4"
               style={{
@@ -343,6 +389,7 @@ export default function ProductModal({ product, onClose }) {
                 Compra segura · Solo para mayores de 18 años
               </p>
             </div>
+            )}
           </div>
         </div>
       </div>

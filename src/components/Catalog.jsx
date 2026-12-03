@@ -1,31 +1,142 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useCatalog } from '../context/CatalogContext';
 import LoadingSpinner from './LoadingSpinner';
 import { formatCOP } from '../utils/formatPrice';
 
+const UNCATEGORIZED_ID = '__otros__';
+
+function getDisplayPrice(product, isMesaMode) {
+  if (!product) return 0;
+  if (isMesaMode) {
+    const mesa = Number(product.precio_mesa);
+    if (mesa > 0) return mesa;
+    const mesaField = Number(product.precio_venta_mesa);
+    if (mesaField > 0) return mesaField;
+  }
+  return Number(product.precio_venta_base) || 0;
+}
+
 export default function Catalog({ onSelectProduct }) {
   const { addToCart } = useCart();
-  const { categories, products, isLoadingInitial, searchQuery, setSearchQuery } = useCatalog();
-  
+  const {
+    categories: domCategories,
+    products: domProducts,
+    isLoadingInitial,
+    searchQuery,
+    setSearchQuery,
+  } = useCatalog();
+  const [searchParams] = useSearchParams();
+  const isMesaMode = String(searchParams.get('modo') || '').trim().toLowerCase() === 'mesa';
+  const rockolaToken = (searchParams.get('rockola') || '').trim();
+
+  const [mesaCategories, setMesaCategories] = useState([]);
+  const [mesaProducts, setMesaProducts] = useState([]);
+  const [isLoadingMesa, setIsLoadingMesa] = useState(false);
+
   const [activeCategory, setActiveCategory] = useState('');
   const [sortBy, setSortBy] = useState('relevancia');
   const [addedProductIds, setAddedProductIds] = useState({});
   // searchQuery vive en CatalogContext para ser controlado también desde Navbar
-  
+
   const sectionRefs = useRef({});
   const mobileCatsRef = useRef(null);
   const mobileCatBtnRefs = useRef({});
   const isClickScrollingRef = useRef(false);
   const clickScrollTimeoutRef = useRef(null);
 
-  // Filtrar categorías que tienen productos para evitar enlaces vacíos
-  const visibleCategories = useMemo(() => {
-    if (products.length === 0) return categories;
+  // Cargar catálogo especial para mesa (incluye inventario_interno y precio_venta_mesa)
+  useEffect(() => {
+    if (!isMesaMode) return undefined;
+    let cancelled = false;
+
+    const enrichMesaProducts = (productList, categoryList) => {
+      const catMap = new Map(categoryList.map((c) => [Number(c.id), c.nombre]));
+      return productList.map((p) => ({
+        ...p,
+        categoria_nombre: p.categoria_nombre || catMap.get(Number(p.categoria_id)) || 'Otros productos',
+      }));
+    };
+
+    const loadMesaCatalog = async () => {
+      try {
+        setIsLoadingMesa(true);
+        const [catRes, prodRes] = await Promise.all([
+          fetch('https://billing.dommatos.com/api/public/categorias?empresa_host=lemalua.com&modo=mesa'),
+          fetch('https://billing.dommatos.com/api/public/productos?page=1&limit=100&empresa_host=lemalua.com&modo=mesa'),
+        ]);
+        const [catData, prodData] = await Promise.all([catRes.json(), prodRes.json()]);
+
+        const loadedCats = catData?.success && Array.isArray(catData.data) ? catData.data : [];
+        let allProds =
+          prodData?.success && Array.isArray(prodData.data)
+            ? enrichMesaProducts(prodData.data, loadedCats)
+            : [];
+        const totalPages = prodData?.pagination?.totalPages || 1;
+
+        if (!cancelled) {
+          setMesaCategories(loadedCats);
+          setMesaProducts(allProds);
+          setIsLoadingMesa(false);
+        }
+
+        if (totalPages > 1 && !cancelled) {
+          for (let page = 2; page <= totalPages; page++) {
+            if (cancelled) break;
+            const res = await fetch(
+              `https://billing.dommatos.com/api/public/productos?page=${page}&limit=100&empresa_host=lemalua.com&modo=mesa`
+            );
+            const data = await res.json();
+            if (data?.success && Array.isArray(data.data) && !cancelled) {
+              allProds = [...allProds, ...enrichMesaProducts(data.data, loadedCats)];
+              setMesaProducts([...allProds]);
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Error fetching mesa catalog data:', err);
+        if (!cancelled) {
+          setIsLoadingMesa(false);
+        }
+      }
+    };
+
+    loadMesaCatalog();
+    return () => {
+      cancelled = true;
+    };
+  }, [isMesaMode]);
+
+  useEffect(() => {
+    setActiveCategory('');
+  }, [isMesaMode]);
+
+  const categories = isMesaMode ? mesaCategories : domCategories;
+  const products = isMesaMode ? mesaProducts : domProducts;
+  const isLoading = isMesaMode ? isLoadingMesa : isLoadingInitial;
+
+  // Filtrar categorías que tienen productos y agrupar productos sin categoría (p.ej. inventario interno)
+  const { visibleCategories, categoryIdSet } = useMemo(() => {
+    const knownCatIds = new Set(categories.map((c) => Number(c.id)));
+    if (products.length === 0) {
+      return { visibleCategories: categories, categoryIdSet: knownCatIds };
+    }
     const withProducts = categories.filter((cat) =>
       products.some((p) => Number(p.categoria_id) === Number(cat.id))
     );
-    return withProducts.length > 0 ? withProducts : categories;
+    const hasUncategorized = products.some(
+      (p) => !p.categoria_id || !knownCatIds.has(Number(p.categoria_id))
+    );
+    const baseList = withProducts.length > 0 ? [...withProducts] : [...categories];
+    if (hasUncategorized) {
+      baseList.push({
+        id: UNCATEGORIZED_ID,
+        nombre: 'Otros productos',
+        descripcion: 'Productos adicionales disponibles en mesa y barra',
+      });
+    }
+    return { visibleCategories: baseList, categoryIdSet: knownCatIds };
   }, [categories, products]);
 
   // Inicializar categoría activa cuando se carguen
@@ -37,7 +148,7 @@ export default function Catalog({ onSelectProduct }) {
 
   // ── Scroll-Spy para seleccionar automáticamente la categoría activa al hacer scroll ──
   useEffect(() => {
-    if (isLoadingInitial || searchQuery || visibleCategories.length === 0) return;
+    if (isLoading || searchQuery || visibleCategories.length === 0) return;
 
     let ticking = false;
 
@@ -108,7 +219,7 @@ export default function Catalog({ onSelectProduct }) {
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleScroll);
     };
-  }, [isLoadingInitial, visibleCategories, products.length, searchQuery]);
+  }, [isLoading, visibleCategories, products.length, searchQuery]);
 
   // ── Auto-scroll horizontal de la barra mobile para centrar la categoría activa ──
   // Usamos container.scrollTo en lugar de scrollIntoView para no interrumpir el scroll vertical
@@ -167,6 +278,16 @@ export default function Catalog({ onSelectProduct }) {
     }, 2000);
   };
 
+  const handleSelectProduct = (product) => {
+    if (!onSelectProduct) return;
+    onSelectProduct({
+      ...product,
+      price: getDisplayPrice(product, isMesaMode),
+      _mesaMode: isMesaMode,
+      _rockolaToken: rockolaToken,
+    });
+  };
+
   // Normaliza texto: elimina tildes/acentos para búsqueda flexible
   const normalize = (str) =>
     str ? str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() : '';
@@ -186,18 +307,18 @@ export default function Catalog({ onSelectProduct }) {
   // Obtener y ordenar productos dinámicamente
   const getSortedProducts = (productList) => {
     if (sortBy === 'price-asc') {
-      return [...productList].sort((a, b) => Number(a.precio_venta_base) - Number(b.precio_venta_base));
+      return [...productList].sort((a, b) => getDisplayPrice(a, isMesaMode) - getDisplayPrice(b, isMesaMode));
     }
     if (sortBy === 'price-desc') {
-      return [...productList].sort((a, b) => Number(b.precio_venta_base) - Number(a.precio_venta_base));
+      return [...productList].sort((a, b) => getDisplayPrice(b, isMesaMode) - getDisplayPrice(a, isMesaMode));
     }
     return productList;
   };
 
-  if (isLoadingInitial) {
+  if (isLoading) {
     return (
       <div className="pt-24">
-        <LoadingSpinner message="Cargando el catálogo completo..." />
+        <LoadingSpinner message={isMesaMode ? 'Cargando la carta de mesa...' : 'Cargando el catálogo completo...'} />
       </div>
     );
   }
@@ -208,16 +329,46 @@ export default function Catalog({ onSelectProduct }) {
     <>
       {/* Hero Section / Header */}
       <header className="px-4 md:px-margin-desktop max-w-container-max mx-auto py-12 md:py-20 border-b border-outline-variant/10">
-        <div className="max-w-2xl">
-          <h1 className="font-display-lg text-display-lg-mobile md:text-display-lg mb-6">La Colección</h1>
-          <p className="font-body-lg text-body-lg text-on-surface-variant italic">
-            Una curaduría exhaustiva para el paladar exigente. Desde whiskies de malta única hasta ediciones raras recolectadas en los rincones más profundos del mundo.
-          </p>
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+          <div className="max-w-2xl">
+            {isMesaMode && (
+              <span className="inline-block mb-3 px-3 py-1 rounded-full text-[11px] font-semibold uppercase tracking-widest bg-secondary/15 text-secondary border border-secondary/40">
+                Carta en Mesa · Precios en el local
+              </span>
+            )}
+            <h1 className="font-display-lg text-display-lg-mobile md:text-display-lg mb-6">
+              {isMesaMode ? 'Nuestra Carta' : 'La Colección'}
+            </h1>
+            <p className="font-body-lg text-body-lg text-on-surface-variant italic">
+              {isMesaMode
+                ? 'Carta completa de mesa, licores, tragos e insumos disponibles en el local con valores para consumo en mesa.'
+                : 'Una curaduría exhaustiva para el paladar exigente. Desde whiskies de malta única hasta ediciones raras recolectadas en los rincones más profundos del mundo.'}
+            </p>
+          </div>
+          {isMesaMode && rockolaToken && (
+            <Link
+              to={`/musica/${encodeURIComponent(rockolaToken)}`}
+              className="inline-flex items-center gap-2 self-start md:self-auto px-5 py-3 rounded-xl bg-secondary text-on-secondary font-semibold text-sm hover:opacity-90 transition shrink-0"
+            >
+              <span>← Volver a la Rockola</span>
+            </Link>
+          )}
         </div>
       </header>
 
       {/* ── MOBILE STICKY CATEGORY BAR ── */}
       <div className="lg:hidden sticky top-[68px] z-30 bg-background/95 backdrop-blur-md border-b border-outline-variant/15 shadow-lg shadow-background/50">
+        {isMesaMode && rockolaToken && (
+          <div className="px-4 pt-2 flex items-center justify-between gap-2 text-xs">
+            <Link
+              to={`/musica/${encodeURIComponent(rockolaToken)}`}
+              className="inline-flex items-center gap-1.5 text-secondary font-semibold hover:underline"
+            >
+              ← Volver a la Rockola
+            </Link>
+            <span className="text-[11px] text-on-surface-variant">Precios en mesa</span>
+          </div>
+        )}
         <div
           ref={mobileCatsRef}
           className="flex items-center gap-2 px-4 py-3 overflow-x-auto scrollbar-none"
@@ -397,7 +548,14 @@ export default function Catalog({ onSelectProduct }) {
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-gutter sm:gap-y-10">
                 {searchedProducts.map((product) => (
-                  <ProductCard key={product.id} product={product} isAdded={addedProductIds[product.id]} onSelectProduct={onSelectProduct} handleAddToCartWithFeedback={handleAddToCartWithFeedback} />
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    isMesaMode={isMesaMode}
+                    isAdded={addedProductIds[product.id]}
+                    onSelectProduct={handleSelectProduct}
+                    handleAddToCartWithFeedback={handleAddToCartWithFeedback}
+                  />
                 ))}
               </div>
               {searchedProducts.length === 0 && (
@@ -409,7 +567,13 @@ export default function Catalog({ onSelectProduct }) {
           ) : (
             /* Mostrar por categorías */
             visibleCategories.map(category => {
-              const categoryProducts = getSortedProducts(products.filter(p => Number(p.categoria_id) === Number(category.id)));
+              const categoryProducts = getSortedProducts(
+                products.filter((p) =>
+                  category.id === UNCATEGORIZED_ID
+                    ? !p.categoria_id || !categoryIdSet.has(Number(p.categoria_id))
+                    : Number(p.categoria_id) === Number(category.id)
+                )
+              );
               if (categoryProducts.length === 0) return null;
 
               const isBento = category.nombre.toLowerCase().includes('temporada') || category.nombre.toLowerCase().includes('oferta') || category.nombre.toLowerCase().includes('rara');
@@ -432,9 +596,10 @@ export default function Catalog({ onSelectProduct }) {
                   
                   {isBento ? (
                     <BentoGrid 
-                      products={categoryProducts} 
+                      products={categoryProducts}
+                      isMesaMode={isMesaMode}
                       addedProductIds={addedProductIds} 
-                      onSelectProduct={onSelectProduct} 
+                      onSelectProduct={handleSelectProduct} 
                       handleAddToCartWithFeedback={handleAddToCartWithFeedback} 
                     />
                   ) : (
@@ -442,9 +607,10 @@ export default function Catalog({ onSelectProduct }) {
                       {categoryProducts.map((product) => (
                         <ProductCard 
                           key={product.id} 
-                          product={product} 
+                          product={product}
+                          isMesaMode={isMesaMode}
                           isAdded={addedProductIds[product.id]} 
-                          onSelectProduct={onSelectProduct} 
+                          onSelectProduct={handleSelectProduct} 
                           handleAddToCartWithFeedback={handleAddToCartWithFeedback} 
                         />
                       ))}
@@ -482,8 +648,11 @@ function ImageSkeleton() {
 }
 
 /* Componente Auxiliar: Tarjeta de Producto Estándar */
-function ProductCard({ product, isAdded, onSelectProduct, handleAddToCartWithFeedback }) {
+function ProductCard({ product, isMesaMode, isAdded, onSelectProduct, handleAddToCartWithFeedback }) {
   const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  const hasPhoto = Boolean(product.foto_url) && !imgError;
+  const displayPrice = getDisplayPrice(product, isMesaMode);
 
   return (
     <div
@@ -492,15 +661,29 @@ function ProductCard({ product, isAdded, onSelectProduct, handleAddToCartWithFee
     >
       {/* Imagen */}
       <div className="relative bg-surface-container aspect-[3/4] overflow-hidden border border-outline-variant/10 group-hover:border-secondary/30 transition-all duration-500">
-        {!imgLoaded && <ImageSkeleton />}
-        <img
-          className={`w-full h-full object-cover transition-all duration-700 group-hover:scale-105 ${
-            imgLoaded ? 'opacity-100' : 'opacity-0'
-          }`}
-          src={product.foto_url}
-          alt={product.nombre}
-          onLoad={() => setImgLoaded(true)}
-        />
+        {hasPhoto ? (
+          <>
+            {!imgLoaded && <ImageSkeleton />}
+            <img
+              className={`w-full h-full object-cover transition-all duration-700 group-hover:scale-105 ${
+                imgLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
+              src={product.foto_url}
+              alt={product.nombre}
+              onLoad={() => setImgLoaded(true)}
+              onError={() => setImgError(true)}
+            />
+          </>
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-b from-surface-container to-surface-container-low">
+            <span className="material-symbols-outlined text-3xl text-secondary/60 mb-1.5">
+              local_bar
+            </span>
+            <span className="text-[11px] text-on-surface-variant line-clamp-2">
+              {product.nombre}
+            </span>
+          </div>
+        )}
 
         {/* Badge de marca */}
         {product.marca && (
@@ -511,43 +694,45 @@ function ProductCard({ product, isAdded, onSelectProduct, handleAddToCartWithFee
           </div>
         )}
 
-        {/* Botón añadir: siempre visible en mobile, overlay en desktop */}
-        <div
-          className="absolute bottom-0 left-0 w-full"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Mobile: botón compacto con ícono, siempre visible */}
-          <button
-            onClick={(e) => handleAddToCartWithFeedback(product, e)}
-            className={`lg:hidden w-full py-2 text-[11px] font-medium uppercase tracking-wider flex items-center justify-center gap-1 transition-colors duration-300 ${
-              isAdded
-                ? 'bg-secondary text-background'
-                : 'bg-background/90 text-secondary border-t border-secondary/30 hover:bg-secondary hover:text-background'
-            }`}
+        {/* Botón añadir: solo en catálogo de domicilios (oculto en carta de mesa) */}
+        {!isMesaMode && (
+          <div
+            className="absolute bottom-0 left-0 w-full"
+            onClick={(e) => e.stopPropagation()}
           >
-            <span className="material-symbols-outlined text-[14px]">
-              {isAdded ? 'check' : 'add_shopping_cart'}
-            </span>
-            {isAdded ? 'Añadido' : 'Agregar'}
-          </button>
-
-          {/* Desktop: overlay que aparece en hover */}
-          <div className="hidden lg:block opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 p-3">
+            {/* Mobile: botón compacto con ícono, siempre visible */}
             <button
               onClick={(e) => handleAddToCartWithFeedback(product, e)}
-              className={`w-full py-2.5 border text-secondary font-label-md uppercase tracking-widest transition-colors duration-300 flex items-center justify-center gap-2 text-[12px] ${
+              className={`lg:hidden w-full py-2 text-[11px] font-medium uppercase tracking-wider flex items-center justify-center gap-1 transition-colors duration-300 ${
                 isAdded
-                  ? 'bg-secondary text-background border-secondary'
-                  : 'bg-background/95 border-secondary hover:bg-secondary hover:text-background'
+                  ? 'bg-secondary text-background'
+                  : 'bg-background/90 text-secondary border-t border-secondary/30 hover:bg-secondary hover:text-background'
               }`}
             >
-              <span className="material-symbols-outlined text-[16px]">
+              <span className="material-symbols-outlined text-[14px]">
                 {isAdded ? 'check' : 'add_shopping_cart'}
               </span>
-              {isAdded ? 'Añadido' : 'Añadir al Carrito'}
+              {isAdded ? 'Añadido' : 'Agregar'}
             </button>
+
+            {/* Desktop: overlay que aparece en hover */}
+            <div className="hidden lg:block opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 p-3">
+              <button
+                onClick={(e) => handleAddToCartWithFeedback(product, e)}
+                className={`w-full py-2.5 border text-secondary font-label-md uppercase tracking-widest transition-colors duration-300 flex items-center justify-center gap-2 text-[12px] ${
+                  isAdded
+                    ? 'bg-secondary text-background border-secondary'
+                    : 'bg-background/95 border-secondary hover:bg-secondary hover:text-background'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]">
+                  {isAdded ? 'check' : 'add_shopping_cart'}
+                </span>
+                {isAdded ? 'Añadido' : 'Añadir al Carrito'}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Info del producto */}
@@ -556,7 +741,7 @@ function ProductCard({ product, isAdded, onSelectProduct, handleAddToCartWithFee
           {product.nombre}
         </h3>
         <span className="text-secondary font-semibold text-[13px]">
-          {formatCOP(product.precio_venta_base)}
+          {formatCOP(displayPrice)}
         </span>
       </div>
     </div>
@@ -566,6 +751,14 @@ function ProductCard({ product, isAdded, onSelectProduct, handleAddToCartWithFee
 /* Imagen con fade-in para el Bento Grid */
 function BentoImage({ src, alt, className }) {
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(false);
+  if (!src || error) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-surface-container">
+        <span className="material-symbols-outlined text-5xl text-secondary/40">local_bar</span>
+      </div>
+    );
+  }
   return (
     <>
       {!loaded && (
@@ -585,13 +778,14 @@ function BentoImage({ src, alt, className }) {
         alt={alt}
         className={`${className} transition-opacity duration-700 ${loaded ? 'opacity-100' : 'opacity-0'}`}
         onLoad={() => setLoaded(true)}
+        onError={() => setError(true)}
       />
     </>
   );
 }
 
 /* Componente Auxiliar: Grid Bento para Colecciones Especiales (Temporada/Raras) */
-function BentoGrid({ products, addedProductIds, onSelectProduct, handleAddToCartWithFeedback }) {
+function BentoGrid({ products, isMesaMode, addedProductIds, onSelectProduct, handleAddToCartWithFeedback }) {
   if (!products || products.length === 0) return null;
   
   const bentoProduct = products[0];
@@ -623,14 +817,16 @@ function BentoGrid({ products, addedProductIds, onSelectProduct, handleAddToCart
             </p>
             <div className="pt-4 flex items-center justify-between" onClick={(e) => e.stopPropagation()}>
               <span className="font-headline-sm text-headline-sm text-secondary">
-                {formatCOP(bentoProduct.precio_venta_base)}
+                {formatCOP(getDisplayPrice(bentoProduct, isMesaMode))}
               </span>
-              <button 
-                onClick={(e) => handleAddToCartWithFeedback(bentoProduct, e)}
-                className="px-8 py-3 bg-secondary text-background font-label-md uppercase tracking-widest hover:bg-white transition-colors duration-300"
-              >
-                {addedProductIds[bentoProduct.id] ? 'Añadido' : 'Consultar'}
-              </button>
+              {!isMesaMode && (
+                <button 
+                  onClick={(e) => handleAddToCartWithFeedback(bentoProduct, e)}
+                  className="px-8 py-3 bg-secondary text-background font-label-md uppercase tracking-widest hover:bg-white transition-colors duration-300"
+                >
+                  {addedProductIds[bentoProduct.id] ? 'Añadido' : 'Consultar'}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -668,7 +864,7 @@ function BentoGrid({ products, addedProductIds, onSelectProduct, handleAddToCart
                       {product.nombre}
                     </h4>
                     <p className="text-secondary font-headline-sm text-headline-sm mt-2">
-                      {formatCOP(product.precio_venta_base)}
+                      {formatCOP(getDisplayPrice(product, isMesaMode))}
                     </p>
                     <button 
                       onClick={(e) => {
@@ -693,7 +889,8 @@ function BentoGrid({ products, addedProductIds, onSelectProduct, handleAddToCart
           {remainingProducts.map(product => (
             <ProductCard 
               key={product.id} 
-              product={product} 
+              product={product}
+              isMesaMode={isMesaMode}
               isAdded={addedProductIds[product.id]} 
               onSelectProduct={onSelectProduct} 
               handleAddToCartWithFeedback={handleAddToCartWithFeedback} 
