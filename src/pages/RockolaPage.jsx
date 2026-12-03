@@ -20,22 +20,22 @@ const DEFAULT_CREDIT_PACKAGES = [
     maximo: false,
   },
   {
-    id: 'pack_4',
-    nombre: 'Paquete 4 Créditos',
-    creditos: 4,
-    precio: 3000,
+    id: 'pack_5',
+    nombre: 'Paquete 5 Créditos',
+    creditos: 5,
+    precio: 4000,
     ahorro: 1000,
     descripcion: 'Ahorras $1.000 frente al valor unitario',
     destacado: true,
     maximo: false,
   },
   {
-    id: 'pack_10',
-    nombre: 'Paquete 10 Créditos',
-    creditos: 10,
-    precio: 8000,
-    ahorro: 2000,
-    descripcion: 'Paquete máximo · Ahorras $2.000',
+    id: 'pack_12',
+    nombre: 'Paquete 12 Créditos',
+    creditos: 12,
+    precio: 9000,
+    ahorro: 3000,
+    descripcion: 'Paquete máximo · Ahorras $3.000',
     destacado: false,
     maximo: true,
   },
@@ -292,11 +292,24 @@ export default function RockolaPage() {
 
   const creditosDisponibles =
     sesion?.creditos?.disponibles ?? colaData?.creditos_disponibles ?? 0;
-  const paquetesCreditos =
-    Array.isArray(sesion?.paquetes_creditos) && sesion.paquetes_creditos.length > 0
+  const mostrarTotalCuenta =
+    sesion?.reglas?.mostrar_total_cuenta !== false &&
+    sesion?.cuenta?.total_acumulado !== null &&
+    sesion?.cuenta?.total_acumulado !== undefined;
+  const permitirCompraCreditos = sesion?.reglas?.permitir_compra_creditos !== false;
+  const paquetesCreditos = permitirCompraCreditos
+    ? Array.isArray(sesion?.paquetes_creditos) && sesion.paquetes_creditos.length > 0
       ? sesion.paquetes_creditos
-      : DEFAULT_CREDIT_PACKAGES;
+      : DEFAULT_CREDIT_PACKAGES
+    : [];
   const maxMin = Math.max(1, Math.round((sesion?.reglas?.max_duracion_seg || 420) / 60));
+
+  useEffect(() => {
+    if (!permitirCompraCreditos && activeTab === 'creditos') {
+      setActiveTab('buscar');
+      setPackageToConfirm(null);
+    }
+  }, [permitirCompraCreditos, activeTab]);
 
   if (loading) {
     return (
@@ -383,21 +396,46 @@ export default function RockolaPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('creditos')}
-              title="Comprar paquetes de créditos"
-              className="bg-[#604403]/55 hover:bg-[#604403]/80 border border-[#e9c176]/60 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[74px] transition cursor-pointer"
-            >
-              <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-[#ffdea5] leading-none mb-0.5 flex items-center justify-center gap-1">
-                <span>Créditos</span>
-                <span className="text-[#e9c176] font-bold">+</span>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {mostrarTotalCuenta && (
+              <div
+                title="Valor acumulado del pedido en tu mesa"
+                className="bg-[#1a1c1c] border border-[#444748]/80 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[78px] whitespace-nowrap"
+              >
+                <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-[#c4c7c7] leading-none mb-0.5">
+                  Tu cuenta
+                </div>
+                <div className="text-xs sm:text-sm font-bold leading-tight text-[#ffdea5]">
+                  {formatCOP(sesion.cuenta.total_acumulado)}
+                </div>
               </div>
-              <div className="text-base sm:text-lg font-bold leading-none text-[#e9c176]">
-                {creditosDisponibles}
+            )}
+
+            {permitirCompraCreditos ? (
+              <button
+                type="button"
+                onClick={() => setActiveTab('creditos')}
+                title="Comprar paquetes de créditos"
+                className="bg-[#604403]/55 hover:bg-[#604403]/80 border border-[#e9c176]/60 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[68px] sm:min-w-[74px] transition cursor-pointer"
+              >
+                <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-[#ffdea5] leading-none mb-0.5 flex items-center justify-center gap-1">
+                  <span>Créditos</span>
+                  <span className="text-[#e9c176] font-bold">+</span>
+                </div>
+                <div className="text-base sm:text-lg font-bold leading-none text-[#e9c176]">
+                  {creditosDisponibles}
+                </div>
+              </button>
+            ) : (
+              <div className="bg-[#604403]/55 border border-[#e9c176]/60 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[68px] sm:min-w-[74px]">
+                <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-[#ffdea5] leading-none mb-0.5">
+                  Créditos
+                </div>
+                <div className="text-base sm:text-lg font-bold leading-none text-[#e9c176]">
+                  {creditosDisponibles}
+                </div>
               </div>
-            </button>
+            )}
             <Link
               to="/catalogo"
               className="hidden sm:inline-flex px-3 py-2 rounded-xl border border-[#444748] text-xs text-[#c4c7c7] hover:border-[#e9c176] hover:text-[#e9c176] transition"
@@ -434,12 +472,16 @@ export default function RockolaPage() {
         </div>
 
         {/* Tabs táctiles cómodas en celular */}
-        <div className="max-w-3xl mx-auto px-2 sm:px-4 grid grid-cols-4 border-t border-[#444748]/40">
+        <div
+          className={`max-w-3xl mx-auto px-2 sm:px-4 grid ${
+            permitirCompraCreditos ? 'grid-cols-4' : 'grid-cols-3'
+          } border-t border-[#444748]/40`}
+        >
           {[
             { id: 'buscar', label: 'Buscar' },
             { id: 'cola', label: `Cola (${totalColaActiva})` },
             { id: 'mias', label: `Pedidos (${(colaData.mis_canciones || []).length})` },
-            { id: 'creditos', label: 'Créditos' },
+            ...(permitirCompraCreditos ? [{ id: 'creditos', label: 'Créditos' }] : []),
           ].map((t) => (
             <button
               key={t.id}
@@ -529,15 +571,19 @@ export default function RockolaPage() {
             {creditosDisponibles <= 0 && (
               <div className="bg-[#1a1c1c] border border-[#e9c176]/30 rounded-xl p-3.5 text-xs text-[#ffdea5] leading-relaxed flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                 <span>
-                  Actualmente tienes <strong>0 créditos</strong>. Pide nuevos productos en tu mesa o compra un paquete desde aquí para cargarlo a tu cuenta.
+                  {permitirCompraCreditos
+                    ? 'Actualmente tienes 0 créditos. Pide nuevos productos en tu mesa o compra un paquete desde aquí para cargarlo a tu cuenta.'
+                    : 'Actualmente tienes 0 créditos. Pide nuevos productos en tu mesa o solicita créditos al mesero.'}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('creditos')}
-                  className="px-3.5 py-2 rounded-lg bg-[#e9c176] text-[#261900] font-semibold text-xs hover:bg-[#ffdea5] transition shrink-0"
-                >
-                  Comprar paquetes de créditos
-                </button>
+                {permitirCompraCreditos && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('creditos')}
+                    className="px-3.5 py-2 rounded-lg bg-[#e9c176] text-[#261900] font-semibold text-xs hover:bg-[#ffdea5] transition shrink-0"
+                  >
+                    Comprar paquetes de créditos
+                  </button>
+                )}
               </div>
             )}
 
@@ -829,7 +875,7 @@ export default function RockolaPage() {
         )}
 
         {/* TAB 4: PAQUETES DE CRÉDITOS CON CARGO A MESA */}
-        {activeTab === 'creditos' && (
+        {permitirCompraCreditos && activeTab === 'creditos' && (
           <section className="space-y-4">
             <div className="bg-[#1a1c1c] border border-[#e9c176]/40 rounded-2xl p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -841,14 +887,16 @@ export default function RockolaPage() {
                     {creditosDisponibles} {creditosDisponibles === 1 ? 'crédito' : 'créditos'} disponibles
                   </p>
                 </div>
-                <div className="text-right">
-                  <p className="text-[11px] uppercase tracking-wider text-[#c4c7c7]">
-                    Cuenta {sesion?.cuenta?.referencia_mesa || 'Mesa'}
-                  </p>
-                  <p className="text-base font-semibold text-[#ffdea5]">
-                    {formatCOP(sesion?.cuenta?.total_acumulado || 0)}
-                  </p>
-                </div>
+                {mostrarTotalCuenta && (
+                  <div className="text-right">
+                    <p className="text-[11px] uppercase tracking-wider text-[#c4c7c7]">
+                      Cuenta {sesion?.cuenta?.referencia_mesa || 'Mesa'}
+                    </p>
+                    <p className="text-base font-semibold text-[#ffdea5]">
+                      {formatCOP(sesion?.cuenta?.total_acumulado || 0)}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-2 text-[11px] text-[#c4c7c7] pt-2 border-t border-[#444748]/40">
@@ -964,6 +1012,14 @@ export default function RockolaPage() {
                 <span className="text-[#c4c7c7]">Se cargará a {sesion?.cuenta?.referencia_mesa || 'tu mesa'}</span>
                 <strong className="text-[#ffdea5]">{formatCOP(packageToConfirm.precio)}</strong>
               </div>
+              {mostrarTotalCuenta && (
+                <div className="flex items-center justify-between">
+                  <span className="text-[#c4c7c7]">Nuevo total estimado de la mesa</span>
+                  <strong className="text-[#e3e2e2]">
+                    {formatCOP((Number(sesion?.cuenta?.total_acumulado) || 0) + Number(packageToConfirm.precio || 0))}
+                  </strong>
+                </div>
+              )}
               <p className="text-[11px] text-[#8e9192] pt-1 border-t border-[#444748]/40">
                 Aparecerá en la cuenta de tu mesa bajo el ítem <strong>Créditos Rockola</strong>.
               </p>
