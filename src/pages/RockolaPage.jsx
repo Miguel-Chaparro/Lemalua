@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   getRockolaCola,
@@ -93,6 +93,8 @@ export default function RockolaPage() {
 
   const [activeTab, setActiveTab] = useState('buscar'); // 'buscar' | 'cola' | 'mias' | 'creditos'
   const [queryInput, setQueryInput] = useState('');
+  const [lastSearchQuery, setLastSearchQuery] = useState('');
+  const searchInputRef = useRef(null);
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
   const [hasSearched, setHasSearched] = useState(false);
@@ -186,6 +188,9 @@ export default function RockolaPage() {
 
     setSearching(true);
     setFeedback(null);
+    setLastSearchQuery(q);
+    setQueryInput('');
+    searchInputRef.current?.blur();
     try {
       const data = await buscarYoutube(qrToken, q);
       setSearchResults(data.items || []);
@@ -380,9 +385,9 @@ export default function RockolaPage() {
   const totalColaActiva = (colaData.cola_tv || []).length + (colaData.sonando_ahora ? 1 : 0);
 
   return (
-    <div className="min-h-screen bg-[#121414] text-[#e3e2e2] pb-24 overflow-x-hidden">
+    <div className="min-h-screen w-full max-w-full bg-[#121414] text-[#e3e2e2] pb-24 overflow-x-clip">
       {/* Cabecera compacta optimizada para móvil */}
-      <header className="sticky top-0 z-30 bg-[#121414]/95 backdrop-blur border-b border-[#444748]/60">
+      <header className="sticky top-0 z-30 w-full bg-[#121414]/95 backdrop-blur border-b border-[#444748]/60">
         <div className="max-w-3xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
@@ -511,10 +516,10 @@ export default function RockolaPage() {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-3 sm:px-4 pt-4 space-y-4">
+      <main className="w-full max-w-3xl mx-auto px-3 sm:px-4 pt-4 space-y-4 overflow-x-clip">
         {/* Tarjeta Sonando Ahora */}
         {colaData.sonando_ahora && (
-          <div className="bg-gradient-to-r from-[#231f16] to-[#1a1c1c] border border-[#e9c176]/50 rounded-2xl p-3 sm:p-3.5 flex items-center gap-3 shadow-lg">
+          <div className="w-full max-w-full overflow-hidden bg-gradient-to-r from-[#231f16] to-[#1a1c1c] border border-[#e9c176]/50 rounded-2xl p-3 sm:p-3.5 flex items-center gap-3 shadow-lg">
             <div className="relative w-20 sm:w-24 aspect-video rounded-lg overflow-hidden shrink-0 bg-[#0d0e0f]">
               <img
                 src={colaData.sonando_ahora.thumbnail_url}
@@ -550,7 +555,7 @@ export default function RockolaPage() {
         {/* Alertas */}
         {feedback && (
           <div
-            className={`rounded-xl px-3.5 py-3 text-xs sm:text-sm border leading-snug ${
+            className={`w-full max-w-full break-words rounded-xl px-3.5 py-3 text-xs sm:text-sm border leading-snug ${
               feedback.type === 'ok'
                 ? 'bg-[#1a291d] border-emerald-500/40 text-emerald-200'
                 : 'bg-[#2a1a1a] border-red-400/40 text-red-200'
@@ -562,9 +567,10 @@ export default function RockolaPage() {
 
         {/* TAB 1: BUSCAR */}
         {activeTab === 'buscar' && (
-          <section className="space-y-3.5">
-            <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2">
+          <section className="w-full max-w-full space-y-3.5 overflow-x-clip">
+            <form onSubmit={handleSearch} className="w-full max-w-full min-w-0 flex flex-col sm:flex-row gap-2">
               <input
+                ref={searchInputRef}
                 type="text"
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
@@ -573,7 +579,7 @@ export default function RockolaPage() {
                     ? 'Busca canción, artista o pega link de Spotify...'
                     : 'Busca canción, artista o pega link de YouTube...'
                 }
-                className="w-full flex-1 bg-[#1e2020] border border-[#444748] focus:border-[#e9c176] rounded-xl px-3.5 py-3 text-sm text-[#e3e2e2] placeholder-[#8e9192] outline-none"
+                className="w-full max-w-full min-w-0 flex-1 bg-[#1e2020] border border-[#444748] focus:border-[#e9c176] rounded-xl px-3.5 py-3 text-[16px] sm:text-sm text-[#e3e2e2] placeholder-[#8e9192] outline-none"
               />
               <button
                 type="submit"
@@ -583,6 +589,17 @@ export default function RockolaPage() {
                 {searching ? 'Buscando...' : 'Buscar'}
               </button>
             </form>
+
+            {hasSearched && lastSearchQuery && !searching && (
+              <div className="flex items-center justify-between gap-2 text-xs text-[#c4c7c7] px-1">
+                <span className="truncate">
+                  Resultados para <strong className="text-[#ffdea5]">&ldquo;{lastSearchQuery}&rdquo;</strong>
+                </span>
+                <span className="shrink-0 text-[11px] text-[#8e9192]">
+                  {searchResults.length} {searchResults.length === 1 ? 'resultado' : 'resultados'}
+                </span>
+              </div>
+            )}
 
             {creditosDisponibles <= 0 && (
               <div className="bg-[#1a1c1c] border border-[#e9c176]/30 rounded-xl p-3.5 text-xs text-[#ffdea5] leading-relaxed flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
@@ -634,7 +651,7 @@ export default function RockolaPage() {
                 return (
                   <div
                     key={video.youtube_video_id}
-                    className="bg-[#1a1c1c] border border-[#444748]/60 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center gap-3"
+                    className="w-full max-w-full overflow-hidden bg-[#1a1c1c] border border-[#444748]/60 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center gap-3"
                   >
                     <div className="flex items-start gap-3 flex-1 min-w-0">
                       <div className="relative w-28 sm:w-28 aspect-video rounded-xl overflow-hidden shrink-0 bg-[#0d0e0f]">
@@ -649,7 +666,7 @@ export default function RockolaPage() {
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <h3 className="text-sm font-semibold text-[#e3e2e2] line-clamp-2 leading-snug">
+                        <h3 className="text-sm font-semibold text-[#e3e2e2] line-clamp-2 break-words leading-snug">
                           {video.titulo}
                         </h3>
                         <p className="text-xs text-[#c4c7c7] truncate mt-1">{video.canal}</p>
