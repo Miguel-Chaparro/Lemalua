@@ -174,9 +174,12 @@ export default function RockolaPage() {
     e.preventDefault();
     const q = queryInput.trim();
     if (q.length < 2) {
+      const esSpotify = sesion?.televisor?.tipo_conexion === 'spotify_connect';
       setFeedback({
         type: 'err',
-        text: 'Escribe el nombre de una canción, artista o pega un enlace de YouTube.',
+        text: esSpotify
+          ? 'Escribe el nombre de una canción, artista o pega un enlace de Spotify.'
+          : 'Escribe el nombre de una canción, artista o pega un enlace de YouTube.',
       });
       return;
     }
@@ -372,6 +375,7 @@ export default function RockolaPage() {
     );
   }
 
+  const isSpotifyTv = sesion?.televisor?.tipo_conexion === 'spotify_connect';
   const waitingInQueueIds = new Set((colaData.cola_tv || []).map((c) => c.youtube_video_id));
   const totalColaActiva = (colaData.cola_tv || []).length + (colaData.sonando_ahora ? 1 : 0);
 
@@ -393,8 +397,13 @@ export default function RockolaPage() {
               <p className="text-[11px] sm:text-xs text-[#c4c7c7] truncate">
                 {sesion?.cuenta?.referencia_mesa || 'Mesa'} ·{' '}
                 <span className="text-[#e9c176] font-medium">
-                  {sesion?.televisor?.nombre || 'Televisor'}
+                  {sesion?.televisor?.nombre || (isSpotifyTv ? 'Spotify' : 'Televisor')}
                 </span>
+                {isSpotifyTv && (
+                  <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold">
+                    Spotify{sesion?.televisor?.spotify_device_name ? ` · ${sesion.televisor.spotify_device_name}` : ''}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -559,7 +568,11 @@ export default function RockolaPage() {
                 type="text"
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
-                placeholder="Busca canción, artista o pega link de YouTube..."
+                placeholder={
+                  isSpotifyTv
+                    ? 'Busca canción, artista o pega link de Spotify...'
+                    : 'Busca canción, artista o pega link de YouTube...'
+                }
                 className="w-full flex-1 bg-[#1e2020] border border-[#444748] focus:border-[#e9c176] rounded-xl px-3.5 py-3 text-sm text-[#e3e2e2] placeholder-[#8e9192] outline-none"
               />
               <button
