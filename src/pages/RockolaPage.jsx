@@ -161,12 +161,12 @@ export default function RockolaPage() {
     refreshAll();
   }, [refreshAll]);
 
-  // Actualización periódica para reflejar créditos cargados y avance real de canciones
+  // Actualización periódica para reflejar créditos cargados y avance real de canciones (12s alineado con caché backend)
   useEffect(() => {
     if (!qrToken || blockedInfo) return undefined;
     const timer = setInterval(() => {
       refreshAll({ silent: true });
-    }, 8000);
+    }, 12000);
     return () => clearInterval(timer);
   }, [qrToken, blockedInfo, refreshAll]);
 
