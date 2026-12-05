@@ -5,6 +5,7 @@ import {
   buscarYoutube,
   getRockolaSesion,
   agregarCancionACola,
+  priorizarCancionEnCola,
   comprarPaqueteCreditos,
 } from '../utils/rockolaApi';
 
@@ -99,6 +100,8 @@ export default function RockolaPage() {
   const [searchResults, setSearchResults] = useState([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [submittingId, setSubmittingId] = useState(null);
+  const [itemToPrioritize, setItemToPrioritize] = useState(null);
+  const [prioritizingId, setPrioritizingId] = useState(null);
   const [packageToConfirm, setPackageToConfirm] = useState(null);
   const [buyingPackage, setBuyingPackage] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'ok' | 'err', text: string }
@@ -251,6 +254,43 @@ export default function RockolaPage() {
     }
   };
 
+  const handleConfirmarPrioridad = async () => {
+    if (!itemToPrioritize || prioritizingId) return;
+    setPrioritizingId(itemToPrioritize.id);
+    setFeedback(null);
+    try {
+      const res = await priorizarCancionEnCola(qrToken, itemToPrioritize.id);
+      setSesion((prev) =>
+        prev
+          ? {
+              ...prev,
+              creditos: {
+                ...prev.creditos,
+                disponibles: res.creditos_disponibles,
+              },
+            }
+          : prev
+      );
+      setFeedback({
+        type: 'ok',
+        text: `⚡ "${itemToPrioritize.titulo}" quedó de siguiente en la fila (-${res.costo_creditos ?? 3} créditos).`,
+      });
+      setItemToPrioritize(null);
+      await refreshAll({ silent: true });
+    } catch (err) {
+      setItemToPrioritize(null);
+      if (!handleBlockedError(err)) {
+        setFeedback({
+          type: 'err',
+          text: err.message || 'No se pudo priorizar la canción en este momento.',
+        });
+        await refreshAll({ silent: true });
+      }
+    } finally {
+      setPrioritizingId(null);
+    }
+  };
+
   const handleConfirmarCompraPaquete = async () => {
     if (!packageToConfirm || buyingPackage) return;
     setBuyingPackage(true);
@@ -383,6 +423,9 @@ export default function RockolaPage() {
   const isSpotifyTv = sesion?.televisor?.tipo_conexion === 'spotify_connect';
   const waitingInQueueIds = new Set((colaData.cola_tv || []).map((c) => c.youtube_video_id));
   const totalColaActiva = (colaData.cola_tv || []).length + (colaData.sonando_ahora ? 1 : 0);
+  const costoPrioridad = Number(colaData.costo_prioridad ?? sesion?.reglas?.costo_prioridad ?? 3) || 3;
+  const prioridadActiva =
+    colaData.prioridad_activa || (colaData.cola_tv || []).find((c) => Boolean(c.prioritaria)) || null;
 
   return (
     <div className="min-h-screen w-full max-w-full bg-[#121414] text-[#e3e2e2] pb-24 overflow-x-clip">
@@ -707,6 +750,12 @@ export default function RockolaPage() {
         {/* TAB 2: COLA ACTIVA DEL TV (sonando ahora + canciones pendientes por sonar) */}
         {activeTab === 'cola' && (
           <section className="space-y-3">
+            {prioridadActiva && (
+              <div className="bg-[#2a2210] border border-[#e9c176]/50 rounded-2xl px-3.5 py-2.5 text-xs text-[#ffdea5] leading-snug">
+                <strong>⚡ Prioridad activa en la fila:</strong> &ldquo;{prioridadActiva.titulo}&rdquo; sonará de siguiente. Hasta que no empiece a reproducirse no se puede priorizar otra canción.
+              </div>
+            )}
+
             {colaData.sonando_ahora && (
               <div className="rounded-2xl p-3 flex items-start gap-3 border border-emerald-500/50 bg-emerald-950/20">
                 <div className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0 mt-0.5">
@@ -751,51 +800,103 @@ export default function RockolaPage() {
                 No hay más canciones en espera después de la actual. ¡Pide la siguiente!
               </div>
             ) : (
-              (colaData.cola_tv || []).map((item, idx) => (
+              (colaData.cola_tv || []).map((item, idx) => {
+                const puedeIntentarPrioridad = idx >= 1;
+                const bloqueadoPorOtraPrioridad = Boolean(prioridadActiva);
+                const sinCreditosPrioridad = creditosDisponibles < costoPrioridad;
+
+                return (
                 <div
                   key={item.id}
-                  className={`rounded-2xl p-3 flex items-start gap-3 border ${
-                    item.es_mi_mesa
-                      ? 'bg-[#242016] border-[#e9c176]/60'
-                      : 'bg-[#1a1c1c] border-[#444748]/50'
+                  className={`w-full max-w-full overflow-hidden rounded-2xl p-3 flex flex-col gap-2.5 border ${
+                    item.prioritaria
+                      ? 'bg-[#2a210d] border-[#e9c176] shadow-md'
+                      : item.es_mi_mesa
+                        ? 'bg-[#242016] border-[#e9c176]/60'
+                        : 'bg-[#1a1c1c] border-[#444748]/50'
                   }`}
                 >
-                  <div className="w-7 h-7 rounded-full bg-[#121414] border border-[#444748] flex items-center justify-center text-[11px] font-bold text-[#e9c176] shrink-0 mt-0.5">
-                    {idx + 1}
-                  </div>
+                  <div className="flex items-start gap-3">
+                    <div className="w-7 h-7 rounded-full bg-[#121414] border border-[#444748] flex items-center justify-center text-[11px] font-bold text-[#e9c176] shrink-0 mt-0.5">
+                      {idx + 1}
+                    </div>
 
-                  <div className="relative w-24 aspect-video rounded-xl overflow-hidden shrink-0 bg-[#0d0e0f]">
-                    <img
-                      src={item.thumbnail_url}
-                      alt={item.titulo}
-                      className="w-full h-full object-cover"
-                    />
-                    <span className="absolute bottom-1 right-1 bg-black/80 text-[10px] font-medium px-1.5 py-0.5 rounded text-white">
-                      {formatDuration(item.duracion_seg)}
-                    </span>
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-[#e3e2e2] line-clamp-2 leading-snug">
-                      {item.titulo}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                      <span
-                        className={`text-[11px] font-medium ${
-                          item.es_mi_mesa ? 'text-[#e9c176]' : 'text-[#c4c7c7]'
-                        }`}
-                      >
-                        {item.es_mi_mesa ? 'Tu mesa' : item.referencia_mesa}
+                    <div className="relative w-24 aspect-video rounded-xl overflow-hidden shrink-0 bg-[#0d0e0f]">
+                      <img
+                        src={item.thumbnail_url}
+                        alt={item.titulo}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute bottom-1 right-1 bg-black/80 text-[10px] font-medium px-1.5 py-0.5 rounded text-white">
+                        {formatDuration(item.duracion_seg)}
                       </span>
-                      {item.va_a_volver_a_sonar && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-200 border border-amber-400/40">
-                          Volverá a sonar
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-[#e3e2e2] line-clamp-2 break-words leading-snug">
+                        {item.titulo}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                        <span
+                          className={`text-[11px] font-medium ${
+                            item.es_mi_mesa ? 'text-[#e9c176]' : 'text-[#c4c7c7]'
+                          }`}
+                        >
+                          {item.es_mi_mesa ? 'Tu mesa' : item.referencia_mesa}
                         </span>
-                      )}
+                        {item.prioritaria && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#e9c176] text-[#261900]">
+                            ⚡ Siguiente con prioridad
+                          </span>
+                        )}
+                        {item.va_a_volver_a_sonar && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-200 border border-amber-400/40">
+                            Volverá a sonar
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
+
+                  {puedeIntentarPrioridad && (
+                    <div className="flex justify-end pt-1.5 border-t border-[#444748]/30">
+                      <button
+                        type="button"
+                        disabled={Boolean(prioritizingId)}
+                        onClick={() => {
+                          if (bloqueadoPorOtraPrioridad) {
+                            setFeedback({
+                              type: 'err',
+                              text: `Ya hay una canción con prioridad en espera ("${prioridadActiva.titulo}"). Hasta que no empiece a reproducirse no se puede priorizar otra.`,
+                            });
+                            return;
+                          }
+                          if (sinCreditosPrioridad) {
+                            setFeedback({
+                              type: 'err',
+                              text: `Necesitas ${costoPrioridad} créditos disponibles para pasar esta canción de siguiente.`,
+                            });
+                            return;
+                          }
+                          setItemToPrioritize(item);
+                        }}
+                        className={`w-full sm:w-auto min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                          bloqueadoPorOtraPrioridad || sinCreditosPrioridad
+                            ? 'bg-[#292a2a] text-[#c4c7c7] border border-[#444748]/70 hover:border-[#e9c176]/50'
+                            : 'bg-[#e9c176] text-[#261900] hover:bg-[#ffdea5]'
+                        }`}
+                      >
+                        {bloqueadoPorOtraPrioridad
+                          ? 'Prioridad en uso (esperando turno)'
+                          : sinCreditosPrioridad
+                            ? `⚡ Pasar de siguiente · requiere ${costoPrioridad} créd.`
+                            : `⚡ Pasar de siguiente · ${costoPrioridad} créditos`}
+                      </button>
+                    </div>
+                  )}
                 </div>
-              ))
+                );
+              })
             )}
           </section>
         )}
@@ -829,6 +930,10 @@ export default function RockolaPage() {
 
                 const isWaitingInQueue =
                   item.estado === 'en_cola' || waitingInQueueIds.has(item.youtube_video_id);
+                const queueIdx = (colaData.cola_tv || []).findIndex(
+                  (c) => Number(c.id) === Number(item.id)
+                );
+                const puedePriorizarDesdePedidos = item.estado === 'en_cola' && queueIdx >= 1;
                 const canRepeat =
                   !isWaitingInQueue &&
                   creditosDisponibles >= 1 &&
@@ -869,6 +974,12 @@ export default function RockolaPage() {
                             {badgeLabel}
                           </span>
 
+                          {item.prioritaria && item.estado === 'en_cola' && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#e9c176] text-[#261900]">
+                              ⚡ Siguiente con prioridad
+                            </span>
+                          )}
+
                           {vecesSonada > 0 && (
                             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#121414] text-[#e9c176] border border-[#e9c176]/35">
                               Sonó {vecesSonada} {vecesSonada === 1 ? 'vez' : 'veces'}
@@ -879,7 +990,39 @@ export default function RockolaPage() {
                     </div>
 
                     {item.estado !== 'eliminada' && (
-                      <div className="flex justify-end pt-1 border-t border-[#444748]/30">
+                      <div className="flex flex-col sm:flex-row justify-end gap-2 pt-1 border-t border-[#444748]/30">
+                        {puedePriorizarDesdePedidos && (
+                          <button
+                            type="button"
+                            disabled={Boolean(prioritizingId)}
+                            onClick={() => {
+                              if (prioridadActiva) {
+                                setFeedback({
+                                  type: 'err',
+                                  text: `Ya hay una canción con prioridad en espera ("${prioridadActiva.titulo}"). Hasta que no empiece a reproducirse no se puede priorizar otra.`,
+                                });
+                                return;
+                              }
+                              if (creditosDisponibles < costoPrioridad) {
+                                setFeedback({
+                                  type: 'err',
+                                  text: `Necesitas ${costoPrioridad} créditos disponibles para pasar esta canción de siguiente.`,
+                                });
+                                return;
+                              }
+                              setItemToPrioritize(item);
+                            }}
+                            className={`w-full sm:w-auto min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition ${
+                              prioridadActiva || creditosDisponibles < costoPrioridad
+                                ? 'bg-[#292a2a] text-[#c4c7c7] border border-[#444748]/70'
+                                : 'bg-[#e9c176] text-[#261900] hover:bg-[#ffdea5]'
+                            }`}
+                          >
+                            {prioridadActiva
+                              ? 'Prioridad en uso'
+                              : `⚡ Pasar de siguiente · ${costoPrioridad} créditos`}
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={!canRepeat}
@@ -1074,6 +1217,57 @@ export default function RockolaPage() {
                 className="w-full sm:w-auto flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] text-sm font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
               >
                 {buyingPackage ? 'Cargando a tu mesa...' : 'Confirmar y cargar a mi mesa'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de confirmación para priorizar canción en la cola */}
+      {itemToPrioritize && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/60 rounded-2xl p-5 space-y-4 shadow-2xl">
+            <div>
+              <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-semibold">
+                ⚡ Pasar canción de siguiente
+              </p>
+              <h2 className="font-headline-sm text-lg text-[#ffdea5] mt-1 break-words">
+                {itemToPrioritize.titulo}
+              </h2>
+            </div>
+
+            <div className="bg-[#121414] border border-[#444748]/70 rounded-xl p-3.5 space-y-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[#c4c7c7]">Costo adicional por prioridad</span>
+                <strong className="text-[#e9c176]">{costoPrioridad} créditos</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#c4c7c7]">Créditos restantes después</span>
+                <strong className="text-[#ffdea5]">
+                  {Math.max(0, creditosDisponibles - costoPrioridad)} créditos
+                </strong>
+              </div>
+              <p className="text-[11px] text-[#8e9192] pt-1 border-t border-[#444748]/40 leading-relaxed">
+                Esta canción pasará al puesto <strong>#1 de la fila</strong> sin interrumpir la canción actual. Las demás canciones conservarán exactamente el mismo orden detrás de ella.
+              </p>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row gap-2.5">
+              <button
+                type="button"
+                disabled={Boolean(prioritizingId)}
+                onClick={() => setItemToPrioritize(null)}
+                className="w-full sm:w-auto flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-[#444748] text-sm font-medium text-[#c4c7c7] hover:text-white transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(prioritizingId)}
+                onClick={handleConfirmarPrioridad}
+                className="w-full sm:w-auto flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] text-sm font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
+              >
+                {prioritizingId ? 'Priorizando...' : `Confirmar (-${costoPrioridad} créditos)`}
               </button>
             </div>
           </div>

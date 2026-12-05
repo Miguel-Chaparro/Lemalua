@@ -60,6 +60,13 @@ export function agregarCancionACola(token, youtubeVideoId) {
   });
 }
 
+export function priorizarCancionEnCola(token, itemId) {
+  return rockolaFetch(`/cola/${encodeURIComponent(itemId)}/priorizar`, {
+    token,
+    method: 'POST',
+  });
+}
+
 export function comprarPaqueteCreditos(token, paqueteId) {
   return rockolaFetch('/creditos/comprar', {
     token,
