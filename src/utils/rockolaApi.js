@@ -40,6 +40,17 @@ async function rockolaFetch(path, { token, method = 'GET', body } = {}) {
   return payload.data;
 }
 
+function getLocalEmpresaHost() {
+  return isLocalDevHost() ? 'lemalua.com' : undefined;
+}
+
+export function getBillingWsUrl() {
+  const wsBase = BILLING_BASE.replace(/^http/i, 'ws');
+  return `${wsBase}/ws/realtime`;
+}
+
+export { getLocalEmpresaHost };
+
 export function getRockolaSesion(token) {
   return rockolaFetch('/sesion', { token });
 }
@@ -50,6 +61,21 @@ export function buscarYoutube(token, query) {
 
 export function getRockolaCola(token) {
   return rockolaFetch('/cola', { token });
+}
+
+export async function getRockolaEstado(token) {
+  try {
+    return await rockolaFetch('/estado', { token });
+  } catch (err) {
+    if (err?.status === 404) {
+      const [sesion, cola] = await Promise.all([
+        getRockolaSesion(token),
+        getRockolaCola(token),
+      ]);
+      return { sesion, cola };
+    }
+    throw err;
+  }
 }
 
 export function agregarCancionACola(token, youtubeVideoId) {

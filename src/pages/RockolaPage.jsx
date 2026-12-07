@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  getRockolaCola,
+  getRockolaEstado,
   buscarYoutube,
-  getRockolaSesion,
   agregarCancionACola,
   priorizarCancionEnCola,
   comprarPaqueteCreditos,
 } from '../utils/rockolaApi';
+import { createRockolaRealtimeClient } from '../utils/rockolaRealtime';
 
 const DEFAULT_CREDIT_PACKAGES = [
   {
@@ -105,6 +105,9 @@ export default function RockolaPage() {
   const [packageToConfirm, setPackageToConfirm] = useState(null);
   const [buyingPackage, setBuyingPackage] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'ok' | 'err', text: string }
+  const [wsStatus, setWsStatus] = useState('connecting');
+  const wsStatusRef = useRef('connecting');
+  const realtimeClientRef = useRef(null);
 
   const handleBlockedError = useCallback((err) => {
     const blockedCodes = new Set([
@@ -144,12 +147,9 @@ export default function RockolaPage() {
 
       if (!silent) setLoading(true);
       try {
-        const [sesRes, colaRes] = await Promise.all([
-          getRockolaSesion(qrToken),
-          getRockolaCola(qrToken),
-        ]);
-        setSesion(sesRes);
-        setColaData(colaRes);
+        const estadoRes = await getRockolaEstado(qrToken);
+        if (estadoRes?.sesion) setSesion(estadoRes.sesion);
+        if (estadoRes?.cola) setColaData(estadoRes.cola);
         setBlockedInfo(null);
       } catch (err) {
         if (!handleBlockedError(err) && !silent) {
@@ -163,17 +163,105 @@ export default function RockolaPage() {
   );
 
   useEffect(() => {
-    refreshAll();
-  }, [refreshAll]);
+    if (!qrToken) {
+      refreshAll();
+      return undefined;
+    }
 
-  // Actualización periódica para reflejar créditos cargados y avance real de canciones (12s alineado con caché backend)
+    // Carga inicial rápida mientras se establece el canal WebSocket
+    refreshAll();
+
+    const client = createRockolaRealtimeClient({
+      token: qrToken,
+      onStatusChange: (nextStatus) => {
+        wsStatusRef.current = nextStatus;
+        setWsStatus(nextStatus);
+      },
+      onSnapshot: (snap) => {
+        if (snap?.sesion) setSesion(snap.sesion);
+        if (snap?.cola) setColaData(snap.cola);
+        setBlockedInfo(null);
+        setLoading(false);
+      },
+      onTvQueueUpdated: (tvData) => {
+        setColaData((prev) => ({
+          ...prev,
+          costo_prioridad: tvData.costo_prioridad ?? prev.costo_prioridad,
+          prioridad_activa: tvData.prioridad_activa ?? null,
+          televisor: tvData.televisor || prev.televisor,
+          sonando_ahora: tvData.sonando_ahora ?? null,
+          cola_tv: Array.isArray(tvData.cola_tv) ? tvData.cola_tv : [],
+        }));
+      },
+      onCuentaUpdated: (cuentaData) => {
+        if (cuentaData?.cuenta || cuentaData?.creditos) {
+          setSesion((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  ...(cuentaData.cuenta
+                    ? {
+                        cuenta: {
+                          ...prev.cuenta,
+                          referencia_mesa:
+                            cuentaData.cuenta.referencia_mesa ?? prev.cuenta?.referencia_mesa,
+                          total_acumulado: cuentaData.cuenta.total_acumulado,
+                        },
+                      }
+                    : {}),
+                  ...(cuentaData.creditos ? { creditos: cuentaData.creditos } : {}),
+                }
+              : prev
+          );
+        }
+        setColaData((prev) => ({
+          ...prev,
+          ...(cuentaData?.creditos?.disponibles !== undefined
+            ? { creditos_disponibles: cuentaData.creditos.disponibles }
+            : {}),
+          ...(Array.isArray(cuentaData?.mis_canciones)
+            ? { mis_canciones: cuentaData.mis_canciones }
+            : {}),
+        }));
+      },
+      onRevoked: (errPayload) => {
+        handleBlockedError({
+          code: errPayload?.code || 'MESA_INACTIVA',
+          message: errPayload?.message,
+          branding: errPayload?.branding,
+          status: 403,
+        });
+      },
+    });
+    realtimeClientRef.current = client;
+
+    return () => {
+      client.close();
+      realtimeClientRef.current = null;
+    };
+  }, [qrToken, refreshAll, handleBlockedError]);
+
+  // Polling de respaldo SOLO si el WebSocket cayó en fallback y la pestaña está visible
   useEffect(() => {
-    if (!qrToken || blockedInfo) return undefined;
+    if (!qrToken || blockedInfo || wsStatus === 'connected') return undefined;
+
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       refreshAll({ silent: true });
-    }, 12000);
-    return () => clearInterval(timer);
-  }, [qrToken, blockedInfo, refreshAll]);
+    }, 25000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && wsStatusRef.current !== 'connected') {
+        refreshAll({ silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [qrToken, blockedInfo, wsStatus, refreshAll]);
 
   const handleSearch = async (e) => {
     e.preventDefault();
@@ -244,7 +332,9 @@ export default function RockolaPage() {
             }
           : prev
       );
-      await refreshAll({ silent: true });
+      if (wsStatusRef.current !== 'connected') {
+        await refreshAll({ silent: true });
+      }
     } catch (err) {
       if (!handleBlockedError(err)) {
         setFeedback({ type: 'err', text: err.message || 'No se pudo agregar la canción.' });
@@ -276,7 +366,9 @@ export default function RockolaPage() {
         text: `⚡ "${itemToPrioritize.titulo}" quedó de siguiente en la fila (-${res.costo_creditos ?? 3} créditos).`,
       });
       setItemToPrioritize(null);
-      await refreshAll({ silent: true });
+      if (wsStatusRef.current !== 'connected') {
+        await refreshAll({ silent: true });
+      }
     } catch (err) {
       setItemToPrioritize(null);
       if (!handleBlockedError(err)) {
@@ -324,7 +416,9 @@ export default function RockolaPage() {
         } (${formatCOP(packageToConfirm.precio)}) a la cuenta de tu mesa.`,
       });
       setPackageToConfirm(null);
-      await refreshAll({ silent: true });
+      if (wsStatusRef.current !== 'connected') {
+        await refreshAll({ silent: true });
+      }
     } catch (err) {
       if (!handleBlockedError(err)) {
         setFeedback({
