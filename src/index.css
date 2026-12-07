@@ -152,20 +152,20 @@
 @keyframes christmasSnowFall {
   0% {
     opacity: 0;
-    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    transform: translate3d(0, -4vh, 0) rotate(0deg);
   }
-  12% {
-    opacity: var(--snow-opacity, 0.55);
+  6% {
+    opacity: var(--snow-opacity, 0.8);
   }
   50% {
-    transform: translate3d(var(--snow-sway, 22px), 50vh, 0) rotate(calc(var(--snow-rot, 120deg) * 0.5));
+    transform: translate3d(var(--snow-sway, 22px), 52vh, 0) rotate(calc(var(--snow-rot, 120deg) * 0.5));
   }
-  88% {
-    opacity: var(--snow-opacity, 0.55);
+  92% {
+    opacity: var(--snow-opacity, 0.8);
   }
   100% {
     opacity: 0;
-    transform: translate3d(calc(var(--snow-sway, 22px) * -0.4), 108vh, 0) rotate(var(--snow-rot, 120deg));
+    transform: translate3d(calc(var(--snow-sway, 22px) * -0.4), 106vh, 0) rotate(var(--snow-rot, 120deg));
   }
 }
 
@@ -191,15 +191,14 @@
 
 .christmas-snowflake {
   position: absolute;
-  top: -8vh;
+  top: -4vh;
   pointer-events: none;
   will-change: transform, opacity;
   animation: christmasSnowFall var(--snow-dur, 13s) linear infinite;
 }
 
 .christmas-bulb {
-  transform-box: fill-box;
-  transform-origin: center;
+  display: block;
   animation: christmasTwinkle var(--bulb-dur, 2.4s) ease-in-out infinite;
 }
 
@@ -208,7 +207,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .christmas-snowflake,
+  .christmas-snowflake {
+    animation: none !important;
+    display: none;
+  }
   .christmas-bulb,
   .christmas-shimmer {
     animation: none !important;

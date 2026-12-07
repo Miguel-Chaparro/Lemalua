@@ -93,6 +93,13 @@ export function priorizarCancionEnCola(token, itemId) {
   });
 }
 
+export function siguienteCancionEnCola(token) {
+  return rockolaFetch('/cola/siguiente', {
+    token,
+    method: 'POST',
+  });
+}
+
 export function comprarPaqueteCreditos(token, paqueteId) {
   return rockolaFetch('/creditos/comprar', {
     token,

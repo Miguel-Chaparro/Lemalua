@@ -5,6 +5,7 @@ import {
   buscarYoutube,
   agregarCancionACola,
   priorizarCancionEnCola,
+  siguienteCancionEnCola,
   comprarPaqueteCreditos,
 } from '../utils/rockolaApi';
 import { createRockolaRealtimeClient } from '../utils/rockolaRealtime';
@@ -121,6 +122,8 @@ export default function RockolaPage() {
   const [submittingId, setSubmittingId] = useState(null);
   const [itemToPrioritize, setItemToPrioritize] = useState(null);
   const [prioritizingId, setPrioritizingId] = useState(null);
+  const [confirmSkipOpen, setConfirmSkipOpen] = useState(false);
+  const [skippingSong, setSkippingSong] = useState(false);
   const [packageToConfirm, setPackageToConfirm] = useState(null);
   const [buyingPackage, setBuyingPackage] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'ok' | 'err', text: string }
@@ -494,6 +497,34 @@ export default function RockolaPage() {
     });
   };
 
+  const handleConfirmarSiguiente = async () => {
+    if (skippingSong) return;
+    setSkippingSong(true);
+    setFeedback(null);
+    try {
+      const res = await siguienteCancionEnCola(qrToken);
+      setFeedback({
+        type: 'ok',
+        text: `⏭ Pasando a "${res?.now_playing?.titulo || 'la siguiente canción'}" en ${sesion?.televisor?.nombre || 'reproductor'}.`,
+      });
+      setConfirmSkipOpen(false);
+      if (wsStatusRef.current !== 'connected') {
+        await refreshAll({ silent: true });
+      }
+    } catch (err) {
+      setConfirmSkipOpen(false);
+      if (!handleBlockedError(err)) {
+        setFeedback({
+          type: 'err',
+          text: err.message || 'No se pudo pasar a la siguiente canción.',
+        });
+        await refreshAll({ silent: true });
+      }
+    } finally {
+      setSkippingSong(false);
+    }
+  };
+
   const handleConfirmarPrioridad = async () => {
     if (!itemToPrioritize || prioritizingId) return;
     setPrioritizingId(itemToPrioritize.id);
@@ -670,6 +701,9 @@ export default function RockolaPage() {
   const costoPrioridad = Number(colaData.costo_prioridad ?? sesion?.reglas?.costo_prioridad ?? 3) || 3;
   const prioridadActiva =
     colaData.prioridad_activa || (colaData.cola_tv || []).find((c) => Boolean(c.prioritaria)) || null;
+  const puedePasarSiguiente = Boolean(
+    colaData.sonando_ahora?.es_mi_mesa && (colaData.cola_tv || []).length > 0
+  );
 
   return (
     <div className="min-h-screen w-full max-w-full bg-[#121414] text-[#e3e2e2] pb-24 overflow-x-clip">
@@ -843,6 +877,17 @@ export default function RockolaPage() {
                   </strong>
                 </p>
               </div>
+              {puedePasarSiguiente && (
+                <button
+                  type="button"
+                  disabled={skippingSong}
+                  onClick={() => setConfirmSkipOpen(true)}
+                  className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#2a2210] border border-[#e9c176]/60 text-[11px] sm:text-xs font-semibold text-[#ffdea5] hover:bg-[#604403]/80 hover:border-[#e9c176] disabled:opacity-50 transition"
+                >
+                  <span aria-hidden="true">⏭</span>
+                  <span>Siguiente</span>
+                </button>
+              )}
             </div>
 
             <div className="border-t border-[#e9c176]/15 pt-2 flex flex-wrap items-center justify-between gap-2">
@@ -1097,11 +1142,24 @@ export default function RockolaPage() {
                   <p className="text-sm font-semibold text-[#e3e2e2] line-clamp-2 leading-snug">
                     {colaData.sonando_ahora.titulo}
                   </p>
-                  <p className="text-[11px] font-medium mt-1 text-[#e9c176]">
-                    {colaData.sonando_ahora.es_mi_mesa
-                      ? 'Tu mesa'
-                      : colaData.sonando_ahora.referencia_mesa}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
+                    <p className="text-[11px] font-medium text-[#e9c176]">
+                      {colaData.sonando_ahora.es_mi_mesa
+                        ? 'Tu mesa'
+                        : colaData.sonando_ahora.referencia_mesa}
+                    </p>
+                    {puedePasarSiguiente && (
+                      <button
+                        type="button"
+                        disabled={skippingSong}
+                        onClick={() => setConfirmSkipOpen(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#2a2210] border border-[#e9c176]/60 text-[11px] font-semibold text-[#ffdea5] hover:bg-[#604403]/80 hover:border-[#e9c176] disabled:opacity-50 transition"
+                      >
+                        <span aria-hidden="true">⏭</span>
+                        <span>Siguiente canción</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -1583,6 +1641,48 @@ export default function RockolaPage() {
                 className="w-full sm:w-auto flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] text-sm font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
               >
                 {prioritizingId ? 'Priorizando...' : `Confirmar (-${costoPrioridad} créditos)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de confirmación para pasar a la siguiente canción (solo mesa dueña de la actual) */}
+      {confirmSkipOpen && puedePasarSiguiente && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/60 rounded-2xl p-5 space-y-4 shadow-2xl">
+            <div>
+              <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-semibold">
+                ⏭ Pasar a la siguiente canción
+              </p>
+              <h2 className="font-headline-sm text-lg text-[#ffdea5] mt-1 break-words">
+                {colaData.cola_tv?.[0]?.titulo || 'Siguiente canción en cola'}
+              </h2>
+            </div>
+
+            <div className="bg-[#121414] border border-[#444748]/70 rounded-xl p-3.5 space-y-2 text-xs text-[#c4c7c7] leading-relaxed">
+              <p>
+                Tu mesa solicitó la canción que está sonando ({colaData.sonando_ahora?.titulo}). Al confirmar, se adelantará inmediatamente a{' '}
+                <strong className="text-[#ffdea5]">{colaData.cola_tv?.[0]?.titulo}</strong> y la cola continuará en su orden normal.
+              </p>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row gap-2.5">
+              <button
+                type="button"
+                disabled={skippingSong}
+                onClick={() => setConfirmSkipOpen(false)}
+                className="w-full sm:w-auto flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-[#444748] text-sm font-medium text-[#c4c7c7] hover:text-white transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={skippingSong}
+                onClick={handleConfirmarSiguiente}
+                className="w-full sm:w-auto flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] text-sm font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
+              >
+                {skippingSong ? 'Cambiando canción...' : 'Pasar a la siguiente'}
               </button>
             </div>
           </div>
