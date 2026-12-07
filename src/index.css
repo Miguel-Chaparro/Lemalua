@@ -93,4 +93,59 @@
   animation: audioSpectrum 0.85s ease-in-out infinite;
 }
 
+/* Stream-style floating emoji reactions */
+@keyframes streamEmojiFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.45) rotate(0deg);
+  }
+  14% {
+    opacity: 1;
+    transform: translate3d(var(--drift-x, 8px), -36px, 0) scale(1.18) rotate(var(--rot, -6deg));
+  }
+  45% {
+    opacity: 0.96;
+    transform: translate3d(calc(var(--drift-x, 8px) * -0.8 + var(--sway-x, -12px)), -155px, 0) scale(1.02) rotate(calc(var(--rot, -6deg) * -0.8));
+  }
+  78% {
+    opacity: 0.72;
+    transform: translate3d(calc(var(--drift-x, 8px) * 1.1), -270px, 0) scale(0.96) rotate(calc(var(--rot, -6deg) * 0.6));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--sway-x, -10px), -360px, 0) scale(0.8) rotate(var(--rot, -6deg));
+  }
+}
+
+@keyframes streamToastPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.9);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.96);
+  }
+}
+
+.stream-emoji-particle {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: streamEmojiFloat var(--dur, 2.2s) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.stream-toast-pop {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: streamToastPop 2.1s ease-out forwards;
+}
+
 

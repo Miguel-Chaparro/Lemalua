@@ -42,6 +42,17 @@ const DEFAULT_CREDIT_PACKAGES = [
   },
 ];
 
+const REACTION_OPTIONS = [
+  { emoji: '❤️', label: 'Me encanta' },
+  { emoji: '🔥', label: 'Temazo' },
+  { emoji: '👏', label: 'Aplausos' },
+  { emoji: '🎉', label: 'Fiesta' },
+  { emoji: '😍', label: 'Brutal' },
+  { emoji: '🍻', label: 'Salud' },
+];
+
+const MAX_FLOATING_PARTICLES = 45;
+
 function formatDuration(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
   const mins = Math.floor(total / 60);
@@ -108,6 +119,71 @@ export default function RockolaPage() {
   const [wsStatus, setWsStatus] = useState('connecting');
   const wsStatusRef = useRef('connecting');
   const realtimeClientRef = useRef(null);
+  const [reactionStats, setReactionStats] = useState({ songId: null, counts: {}, total: 0 });
+  const [floatingParticles, setFloatingParticles] = useState([]);
+  const [recentReactionToast, setRecentReactionToast] = useState(null);
+  const [pulsingEmoji, setPulsingEmoji] = useState(null);
+  const particleTimersRef = useRef([]);
+  const toastTimerRef = useRef(null);
+  const pulseTimerRef = useRef(null);
+
+  const syncReactionStatsFromCola = useCallback((cola) => {
+    const activeSongId = cola?.sonando_ahora?.id ? String(cola.sonando_ahora.id) : null;
+    if (!activeSongId) {
+      setReactionStats({ songId: null, counts: {}, total: 0 });
+      return;
+    }
+    const incoming = cola?.reacciones;
+    setReactionStats((prev) => {
+      if (incoming && (!incoming.song_id || String(incoming.song_id) === activeSongId)) {
+        return {
+          songId: activeSongId,
+          counts: incoming.counts || {},
+          total: Number(incoming.total) || 0,
+        };
+      }
+      if (prev.songId === activeSongId) {
+        return prev;
+      }
+      return { songId: activeSongId, counts: {}, total: 0 };
+    });
+  }, []);
+
+  const spawnStreamParticles = useCallback((emoji, { count = 2 } = {}) => {
+    const batch = Array.from({ length: count }).map((_, idx) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${idx}`;
+      const durationMs = 1750 + Math.round(Math.random() * 750);
+      return {
+        id,
+        emoji,
+        leftPct: Math.round(12 + Math.random() * 72),
+        driftX: Math.round((Math.random() - 0.5) * 34),
+        swayX: Math.round((Math.random() - 0.5) * 42),
+        rot: Math.round((Math.random() - 0.5) * 28),
+        scale: idx === 0 ? 1.05 + Math.random() * 0.25 : 0.8 + Math.random() * 0.3,
+        durationMs,
+      };
+    });
+
+    setFloatingParticles((prev) => [...prev, ...batch].slice(-MAX_FLOATING_PARTICLES));
+
+    batch.forEach((p) => {
+      const t = setTimeout(() => {
+        setFloatingParticles((prev) => prev.filter((item) => item.id !== p.id));
+        particleTimersRef.current = particleTimersRef.current.filter((timerId) => timerId !== t);
+      }, p.durationMs + 120);
+      particleTimersRef.current.push(t);
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      particleTimersRef.current.forEach((t) => clearTimeout(t));
+      particleTimersRef.current = [];
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
 
   const handleBlockedError = useCallback((err) => {
     const blockedCodes = new Set([
@@ -149,7 +225,10 @@ export default function RockolaPage() {
       try {
         const estadoRes = await getRockolaEstado(qrToken);
         if (estadoRes?.sesion) setSesion(estadoRes.sesion);
-        if (estadoRes?.cola) setColaData(estadoRes.cola);
+        if (estadoRes?.cola) {
+          setColaData(estadoRes.cola);
+          syncReactionStatsFromCola(estadoRes.cola);
+        }
         setBlockedInfo(null);
       } catch (err) {
         if (!handleBlockedError(err) && !silent) {
@@ -179,7 +258,10 @@ export default function RockolaPage() {
       },
       onSnapshot: (snap) => {
         if (snap?.sesion) setSesion(snap.sesion);
-        if (snap?.cola) setColaData(snap.cola);
+        if (snap?.cola) {
+          setColaData(snap.cola);
+          syncReactionStatsFromCola(snap.cola);
+        }
         setBlockedInfo(null);
         setLoading(false);
       },
@@ -191,7 +273,29 @@ export default function RockolaPage() {
           televisor: tvData.televisor || prev.televisor,
           sonando_ahora: tvData.sonando_ahora ?? null,
           cola_tv: Array.isArray(tvData.cola_tv) ? tvData.cola_tv : [],
+          reacciones: tvData.reacciones ?? prev.reacciones,
         }));
+        syncReactionStatsFromCola(tvData);
+      },
+      onReaction: (evt) => {
+        if (!evt?.emoji) return;
+        const incomingSongId = evt.song_id ? String(evt.song_id) : null;
+        setReactionStats((prev) => ({
+          songId: incomingSongId && incomingSongId !== 'now' ? incomingSongId : prev.songId,
+          counts: evt.counts || prev.counts,
+          total: evt.total !== undefined ? Number(evt.total) || 0 : prev.total,
+        }));
+        if (!evt.es_mi_mesa) {
+          spawnStreamParticles(evt.emoji, { count: 2 });
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+          setRecentReactionToast({
+            id: evt.id || `${Date.now()}`,
+            text: `${evt.referencia_mesa || 'Otra mesa'} ${evt.emoji}`,
+          });
+          toastTimerRef.current = setTimeout(() => {
+            setRecentReactionToast(null);
+          }, 2150);
+        }
       },
       onCuentaUpdated: (cuentaData) => {
         if (cuentaData?.cuenta || cuentaData?.creditos) {
@@ -239,7 +343,7 @@ export default function RockolaPage() {
       client.close();
       realtimeClientRef.current = null;
     };
-  }, [qrToken, refreshAll, handleBlockedError]);
+  }, [qrToken, refreshAll, handleBlockedError, syncReactionStatsFromCola, spawnStreamParticles]);
 
   // Polling de respaldo SOLO si el WebSocket cayó en fallback y la pestaña está visible
   useEffect(() => {
@@ -342,6 +446,38 @@ export default function RockolaPage() {
     } finally {
       setSubmittingId(null);
     }
+  };
+
+  const handleSendReaction = (emoji) => {
+    const activeSong = colaData.sonando_ahora;
+    if (!activeSong || !emoji) return;
+
+    const songId = String(activeSong.id);
+    spawnStreamParticles(emoji, { count: 3 });
+
+    setPulsingEmoji(emoji);
+    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    pulseTimerRef.current = setTimeout(() => setPulsingEmoji(null), 180);
+
+    setReactionStats((prev) => {
+      const sameSong = prev.songId === songId;
+      const baseCounts = sameSong ? prev.counts : {};
+      const baseTotal = sameSong ? prev.total : 0;
+      return {
+        songId,
+        counts: {
+          ...baseCounts,
+          [emoji]: (Number(baseCounts[emoji]) || 0) + 1,
+        },
+        total: baseTotal + 1,
+      };
+    });
+
+    realtimeClientRef.current?.send({
+      type: 'reaction',
+      emoji,
+      song_id: songId,
+    });
   };
 
   const handleConfirmarPrioridad = async () => {
@@ -656,35 +792,74 @@ export default function RockolaPage() {
       <main className="w-full max-w-3xl mx-auto px-3 sm:px-4 pt-4 space-y-4 overflow-x-clip">
         {/* Tarjeta Sonando Ahora */}
         {colaData.sonando_ahora && (
-          <div className="w-full max-w-full overflow-hidden bg-gradient-to-r from-[#231f16] to-[#1a1c1c] border border-[#e9c176]/50 rounded-2xl p-3 sm:p-3.5 flex items-center gap-3 shadow-lg">
-            <div className="relative w-20 sm:w-24 aspect-video rounded-lg overflow-hidden shrink-0 bg-[#0d0e0f]">
-              <img
-                src={colaData.sonando_ahora.thumbnail_url}
-                alt={colaData.sonando_ahora.titulo}
-                className="w-full h-full object-cover"
-              />
-              <span className="absolute bottom-1 right-1 bg-black/80 text-[10px] font-medium px-1.5 py-0.5 rounded text-white">
-                {formatDuration(colaData.sonando_ahora.duracion_seg)}
-              </span>
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-emerald-300 font-semibold mb-0.5">
-                <AudioSpectrum />
-                <span className="truncate">
-                  Sonando en {sesion?.televisor?.nombre || 'TV'}
+          <div className="w-full max-w-full overflow-hidden bg-gradient-to-r from-[#231f16] to-[#1a1c1c] border border-[#e9c176]/50 rounded-2xl p-3 sm:p-3.5 flex flex-col gap-2.5 shadow-lg">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative w-20 sm:w-24 aspect-video rounded-lg overflow-hidden shrink-0 bg-[#0d0e0f]">
+                <img
+                  src={colaData.sonando_ahora.thumbnail_url}
+                  alt={colaData.sonando_ahora.titulo}
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute bottom-1 right-1 bg-black/80 text-[10px] font-medium px-1.5 py-0.5 rounded text-white">
+                  {formatDuration(colaData.sonando_ahora.duracion_seg)}
                 </span>
               </div>
-              <p className="text-sm font-semibold text-[#e3e2e2] line-clamp-2 leading-snug">
-                {colaData.sonando_ahora.titulo}
-              </p>
-              <p className="text-[11px] text-[#c4c7c7] truncate mt-0.5">
-                Pedido por{' '}
-                <strong className="text-[#ffdea5]">
-                  {colaData.sonando_ahora.es_mi_mesa
-                    ? 'Tu mesa'
-                    : colaData.sonando_ahora.referencia_mesa}
-                </strong>
-              </p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-emerald-300 font-semibold mb-0.5">
+                  <AudioSpectrum />
+                  <span className="truncate">
+                    Sonando en {sesion?.televisor?.nombre || 'TV'}
+                  </span>
+                </div>
+                <p className="text-sm font-semibold text-[#e3e2e2] line-clamp-2 leading-snug">
+                  {colaData.sonando_ahora.titulo}
+                </p>
+                <p className="text-[11px] text-[#c4c7c7] truncate mt-0.5">
+                  Pedido por{' '}
+                  <strong className="text-[#ffdea5]">
+                    {colaData.sonando_ahora.es_mi_mesa
+                      ? 'Tu mesa'
+                      : colaData.sonando_ahora.referencia_mesa}
+                  </strong>
+                </p>
+              </div>
+            </div>
+
+            <div className="border-t border-[#e9c176]/15 pt-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {REACTION_OPTIONS.map((opt) => {
+                  const count = Number(reactionStats.counts?.[opt.emoji]) || 0;
+                  const isPulsing = pulsingEmoji === opt.emoji;
+                  return (
+                    <button
+                      key={opt.emoji}
+                      type="button"
+                      onClick={() => handleSendReaction(opt.emoji)}
+                      aria-label={`Reaccionar con ${opt.label}`}
+                      title={opt.label}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs sm:text-sm touch-manipulation select-none transition-transform duration-150 ${
+                        isPulsing
+                          ? 'scale-125 bg-[#e9c176]/25 border-[#e9c176] text-[#ffdea5]'
+                          : count > 0
+                            ? 'bg-[#2a2418]/90 border-[#e9c176]/45 text-[#ffdea5] hover:border-[#e9c176]'
+                            : 'bg-[#121414]/80 border-[#444748]/60 text-[#e3e2e2] hover:border-[#e9c176]/60 active:scale-110'
+                      }`}
+                    >
+                      <span className="leading-none">{opt.emoji}</span>
+                      {count > 0 && (
+                        <span className="text-[11px] font-semibold tabular-nums">
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {reactionStats.total > 0 && (
+                <span className="text-[11px] text-[#e9c176]/90 font-medium">
+                  {reactionStats.total} {reactionStats.total === 1 ? 'reacción' : 'reacciones'}
+                </span>
+              )}
             </div>
           </div>
         )}
@@ -1365,6 +1540,41 @@ export default function RockolaPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Overlay flotante de reacciones en vivo estilo stream */}
+      {(floatingParticles.length > 0 || recentReactionToast) && (
+        <div
+          aria-hidden="true"
+          className="fixed right-2 sm:right-6 bottom-16 z-40 pointer-events-none w-32 sm:w-40 h-[55vh] overflow-visible select-none"
+        >
+          {floatingParticles.map((p) => (
+            <span
+              key={p.id}
+              style={{
+                left: `${p.leftPct}%`,
+                bottom: '12px',
+                fontSize: `${(26 * p.scale).toFixed(1)}px`,
+                '--drift-x': `${p.driftX}px`,
+                '--sway-x': `${p.swayX}px`,
+                '--rot': `${p.rot}deg`,
+                '--dur': `${p.durationMs}ms`,
+              }}
+              className="absolute stream-emoji-particle drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
+            >
+              {p.emoji}
+            </span>
+          ))}
+
+          {recentReactionToast && (
+            <div
+              key={recentReactionToast.id}
+              className="absolute right-0 bottom-0 stream-toast-pop px-2.5 py-1 rounded-full bg-[#1a1c1c]/90 border border-[#e9c176]/50 text-[11px] font-medium text-[#ffdea5] shadow-lg backdrop-blur-sm whitespace-nowrap"
+            >
+              {recentReactionToast.text}
+            </div>
+          )}
         </div>
       )}
     </div>
