@@ -49,6 +49,14 @@ const REACTION_OPTIONS = [
   { emoji: '🎉', label: 'Fiesta' },
   { emoji: '😍', label: 'Brutal' },
   { emoji: '🍻', label: 'Salud' },
+  { emoji: '🎄', label: 'Navidad' },
+];
+
+const DECEMBER_MUSIC_PRESETS = [
+  { id: 'diciembre', emoji: '🎄', label: 'Música de Diciembre', query: 'musica de diciembre bailable' },
+  { id: 'parranda', emoji: '🎺', label: 'Parranda Decembrina', query: 'parranda decembrina exitos' },
+  { id: 'fin_ano', emoji: '🥂', label: 'Clásicos Fin de Año', query: 'clasicos diciembre fin de año bailable' },
+  { id: 'villancicos', emoji: '✨', label: 'Navidad & Villancicos', query: 'musica navideña clasica' },
 ];
 
 const MAX_FLOATING_PARTICLES = 45;
@@ -367,9 +375,8 @@ export default function RockolaPage() {
     };
   }, [qrToken, blockedInfo, wsStatus, refreshAll]);
 
-  const handleSearch = async (e) => {
-    e.preventDefault();
-    const q = queryInput.trim();
+  const runSearchQuery = async (rawQuery) => {
+    const q = String(rawQuery || '').trim();
     if (q.length < 2) {
       const esSpotify = sesion?.televisor?.tipo_conexion === 'spotify_connect';
       setFeedback({
@@ -399,6 +406,11 @@ export default function RockolaPage() {
     }
   };
 
+  const handleSearch = async (e) => {
+    e.preventDefault();
+    await runSearchQuery(queryInput);
+  };
+
   const handlePedirCancion = async (video) => {
     if (!video || submittingId) return;
     setSubmittingId(video.youtube_video_id);
@@ -406,6 +418,8 @@ export default function RockolaPage() {
     try {
       const res = await agregarCancionACola(qrToken, video.youtube_video_id);
       const tvName = sesion?.televisor?.nombre || 'televisor';
+      spawnStreamParticles('✨', { count: 2 });
+      spawnStreamParticles('🎄', { count: 2 });
       setFeedback({
         type: 'ok',
         text: res.started_immediately
@@ -669,9 +683,15 @@ export default function RockolaPage() {
               className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border border-[#e9c176]/60 shrink-0"
             />
             <div className="min-w-0">
-              <h1 className="font-headline-sm text-base sm:text-lg text-[#ffdea5] truncate leading-tight">
-                {sesion?.empresa?.empresa_nombre || 'Lemalua'} Rockola
-              </h1>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h1 className="font-headline-sm text-base sm:text-lg text-[#ffdea5] truncate leading-tight">
+                  {sesion?.empresa?.empresa_nombre || 'Lemalua'} Rockola
+                </h1>
+                <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#2a1f14]/90 border border-[#e9c176]/45 text-[10px] font-semibold text-[#ffdea5]">
+                  <span aria-hidden="true">🎄</span>
+                  <span className="hidden xs:inline sm:inline">Diciembre</span>
+                </span>
+              </div>
               <p className="text-[11px] sm:text-xs text-[#c4c7c7] truncate">
                 {sesion?.cuenta?.referencia_mesa || 'Mesa'} ·{' '}
                 <span className="text-[#e9c176] font-medium">
@@ -792,7 +812,7 @@ export default function RockolaPage() {
       <main className="w-full max-w-3xl mx-auto px-3 sm:px-4 pt-4 space-y-4 overflow-x-clip">
         {/* Tarjeta Sonando Ahora */}
         {colaData.sonando_ahora && (
-          <div className="w-full max-w-full overflow-hidden bg-gradient-to-r from-[#231f16] to-[#1a1c1c] border border-[#e9c176]/50 rounded-2xl p-3 sm:p-3.5 flex flex-col gap-2.5 shadow-lg">
+          <div className="w-full max-w-full overflow-hidden bg-gradient-to-r from-[#231f16] to-[#1a1c1c] border border-[#e9c176]/50 rounded-2xl p-3 sm:p-3.5 flex flex-col gap-2.5 shadow-lg christmas-shimmer">
             <div className="flex items-center gap-3 min-w-0">
               <div className="relative w-20 sm:w-24 aspect-video rounded-lg overflow-hidden shrink-0 bg-[#0d0e0f]">
                 <img
@@ -901,6 +921,32 @@ export default function RockolaPage() {
                 {searching ? 'Buscando...' : 'Buscar'}
               </button>
             </form>
+
+            {/* Accesos rápidos de Diciembre */}
+            <div className="w-full max-w-full flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] uppercase tracking-wider text-[#e9c176]/85 font-semibold mr-1">
+                🎄 Especial Diciembre:
+              </span>
+              {DECEMBER_MUSIC_PRESETS.map((preset) => {
+                const isSelected = lastSearchQuery === preset.query;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={searching}
+                    onClick={() => runSearchQuery(preset.query)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border text-xs font-medium transition disabled:opacity-50 ${
+                      isSelected
+                        ? 'bg-[#e9c176] text-[#261900] border-[#ffdea5] font-semibold shadow-sm'
+                        : 'bg-[#1a1c1c]/90 text-[#ffdea5] border-[#e9c176]/35 hover:border-[#e9c176] hover:bg-[#2a2418]'
+                    }`}
+                  >
+                    <span aria-hidden="true">{preset.emoji}</span>
+                    <span>{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             {hasSearched && lastSearchQuery && !searching && (
               <div className="flex items-center justify-between gap-2 text-xs text-[#c4c7c7] px-1">

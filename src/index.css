@@ -148,4 +148,71 @@
   animation: streamToastPop 2.1s ease-out forwards;
 }
 
+/* Animación navideña / Diciembre Lemalua */
+@keyframes christmasSnowFall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+  }
+  12% {
+    opacity: var(--snow-opacity, 0.55);
+  }
+  50% {
+    transform: translate3d(var(--snow-sway, 22px), 50vh, 0) rotate(calc(var(--snow-rot, 120deg) * 0.5));
+  }
+  88% {
+    opacity: var(--snow-opacity, 0.55);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--snow-sway, 22px) * -0.4), 108vh, 0) rotate(var(--snow-rot, 120deg));
+  }
+}
+
+@keyframes christmasTwinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes festiveShimmer {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(233, 193, 118, 0.25), 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(255, 222, 165, 0.55), 0 0 18px rgba(233, 193, 118, 0.22), 0 10px 26px rgba(0, 0, 0, 0.5);
+  }
+}
+
+.christmas-snowflake {
+  position: absolute;
+  top: -8vh;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: christmasSnowFall var(--snow-dur, 13s) linear infinite;
+}
+
+.christmas-bulb {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: christmasTwinkle var(--bulb-dur, 2.4s) ease-in-out infinite;
+}
+
+.christmas-shimmer {
+  animation: festiveShimmer 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .christmas-snowflake,
+  .christmas-bulb,
+  .christmas-shimmer {
+    animation: none !important;
+  }
+}
+
 

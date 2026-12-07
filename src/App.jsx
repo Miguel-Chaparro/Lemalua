@@ -10,6 +10,7 @@ import AgeVerification from './components/AgeVerification';
 import ProductModal from './components/ProductModal';
 import ToastNotification from './components/ToastNotification';
 import WhatsAppButton from './components/WhatsAppButton';
+import ChristmasOverlay from './components/ChristmasOverlay';
 
 // Pages
 import HomePage from './pages/HomePage';
@@ -47,10 +48,13 @@ export default function App() {
 
   if (isRockolaRoute) {
     return (
-      <Routes>
-        <Route path="/musica/:token" element={<RockolaPage />} />
-        <Route path="/musica" element={<RockolaPage />} />
-      </Routes>
+      <>
+        <ChristmasOverlay />
+        <Routes>
+          <Route path="/musica/:token" element={<RockolaPage />} />
+          <Route path="/musica" element={<RockolaPage />} />
+        </Routes>
+      </>
     );
   }
 
@@ -58,6 +62,7 @@ export default function App() {
     <CatalogProvider>
       <CartProvider>
         <ScrollToTop />
+        <ChristmasOverlay />
         <div className="min-h-screen bg-background text-on-surface font-body-md selection:bg-secondary selection:text-primary-container">
 
         {/* Navbar global */}
