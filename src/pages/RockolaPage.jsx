@@ -61,6 +61,7 @@ const DECEMBER_MUSIC_PRESETS = [
 ];
 
 const MAX_FLOATING_PARTICLES = 45;
+const SKIP_END_BUFFER_SEC = 30;
 
 function formatDuration(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -124,6 +125,8 @@ export default function RockolaPage() {
   const [prioritizingId, setPrioritizingId] = useState(null);
   const [confirmSkipOpen, setConfirmSkipOpen] = useState(false);
   const [skippingSong, setSkippingSong] = useState(false);
+  const [skipDeadlineMs, setSkipDeadlineMs] = useState(null);
+  const [skipSecondsLeft, setSkipSecondsLeft] = useState(0);
   const [packageToConfirm, setPackageToConfirm] = useState(null);
   const [buyingPackage, setBuyingPackage] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'ok' | 'err', text: string }
@@ -137,6 +140,47 @@ export default function RockolaPage() {
   const particleTimersRef = useRef([]);
   const toastTimerRef = useRef(null);
   const pulseTimerRef = useRef(null);
+
+  const syncSkipDeadlineFromCola = useCallback((cola) => {
+    const song = cola?.sonando_ahora;
+    if (!song || !song.es_mi_mesa) {
+      setSkipDeadlineMs(null);
+      setSkipSecondsLeft(0);
+      setConfirmSkipOpen(false);
+      return;
+    }
+    let secs = 0;
+    if (typeof song.skip_segundos_restantes === 'number') {
+      secs = Math.max(0, Math.floor(song.skip_segundos_restantes));
+    } else {
+      const durSec = Number(song.duracion_seg) > 0 ? Number(song.duracion_seg) : 180;
+      const startedMs = new Date(song.played_at || song.created_at || Date.now()).getTime();
+      const safeStart = Number.isFinite(startedMs) ? startedMs : Date.now();
+      const allowedEndMs = safeStart + Math.max(0, durSec - SKIP_END_BUFFER_SEC) * 1000;
+      secs = Math.max(0, Math.floor((allowedEndMs - Date.now()) / 1000));
+    }
+    setSkipDeadlineMs(secs > 0 ? Date.now() + secs * 1000 : 0);
+    setSkipSecondsLeft(secs);
+    if (secs <= 0) {
+      setConfirmSkipOpen(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!skipDeadlineMs || skipDeadlineMs <= Date.now()) {
+      return undefined;
+    }
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((skipDeadlineMs - Date.now()) / 1000));
+      setSkipSecondsLeft(rem);
+      if (rem <= 0) {
+        setConfirmSkipOpen(false);
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [skipDeadlineMs]);
 
   const syncReactionStatsFromCola = useCallback((cola) => {
     const activeSongId = cola?.sonando_ahora?.id ? String(cola.sonando_ahora.id) : null;
@@ -239,6 +283,7 @@ export default function RockolaPage() {
         if (estadoRes?.cola) {
           setColaData(estadoRes.cola);
           syncReactionStatsFromCola(estadoRes.cola);
+          syncSkipDeadlineFromCola(estadoRes.cola);
         }
         setBlockedInfo(null);
       } catch (err) {
@@ -272,6 +317,7 @@ export default function RockolaPage() {
         if (snap?.cola) {
           setColaData(snap.cola);
           syncReactionStatsFromCola(snap.cola);
+          syncSkipDeadlineFromCola(snap.cola);
         }
         setBlockedInfo(null);
         setLoading(false);
@@ -288,6 +334,7 @@ export default function RockolaPage() {
           reacciones: tvData.reacciones ?? prev.reacciones,
         }));
         syncReactionStatsFromCola(tvData);
+        syncSkipDeadlineFromCola(tvData);
       },
       onReaction: (evt) => {
         if (!evt?.emoji) return;
@@ -355,7 +402,7 @@ export default function RockolaPage() {
       client.close();
       realtimeClientRef.current = null;
     };
-  }, [qrToken, refreshAll, handleBlockedError, syncReactionStatsFromCola, spawnStreamParticles]);
+  }, [qrToken, refreshAll, handleBlockedError, syncReactionStatsFromCola, syncSkipDeadlineFromCola, spawnStreamParticles]);
 
   // Polling de respaldo SOLO si el WebSocket cayó en fallback y la pestaña está visible
   useEffect(() => {
@@ -702,7 +749,8 @@ export default function RockolaPage() {
     colaData.prioridad_activa || (colaData.cola_tv || []).find((c) => Boolean(c.prioritaria)) || null;
   const esMiCancionSonando = Boolean(colaData.sonando_ahora?.es_mi_mesa);
   const haySiguienteEnCola = (colaData.cola_tv || []).length > 0;
-  const puedePasarSiguiente = esMiCancionSonando && haySiguienteEnCola;
+  const enVentanaSiguiente = skipSecondsLeft > 0;
+  const puedePasarSiguiente = esMiCancionSonando && haySiguienteEnCola && enVentanaSiguiente;
 
   return (
     <div className="min-h-screen w-full max-w-full bg-[#121414] text-[#e3e2e2] pb-24 overflow-x-clip">
@@ -880,17 +928,31 @@ export default function RockolaPage() {
 
             {esMiCancionSonando && (
               <div className="flex items-center justify-between gap-2 pt-1">
-                {haySiguienteEnCola ? (
+                {haySiguienteEnCola && enVentanaSiguiente ? (
                   <button
                     type="button"
                     disabled={skippingSong}
                     onClick={() => setConfirmSkipOpen(true)}
-                    className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#e9c176] text-[#261900] text-xs sm:text-sm font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition shadow-sm"
+                    className="w-full inline-flex items-center justify-between gap-2 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#e9c176] text-[#261900] text-xs sm:text-sm font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition shadow-sm"
+                  >
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <span aria-hidden="true">⏭</span>
+                      <span className="truncate">
+                        Siguiente: {colaData.cola_tv?.[0]?.titulo}
+                      </span>
+                    </span>
+                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#261900]/15 text-[11px] font-bold tabular-nums">
+                      {formatDuration(skipSecondsLeft)}
+                    </span>
+                  </button>
+                ) : haySiguienteEnCola ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#121414]/70 border border-[#444748]/60 text-[11px] sm:text-xs font-medium text-[#8e9192] cursor-not-allowed"
                   >
                     <span aria-hidden="true">⏭</span>
-                    <span className="truncate">
-                      Siguiente canción: {colaData.cola_tv?.[0]?.titulo}
-                    </span>
+                    <span>Siguiente bloqueado (últimos {SKIP_END_BUFFER_SEC}s de la canción)</span>
                   </button>
                 ) : (
                   <button
@@ -1164,15 +1226,24 @@ export default function RockolaPage() {
                         : colaData.sonando_ahora.referencia_mesa}
                     </p>
                     {esMiCancionSonando && (
-                      haySiguienteEnCola ? (
+                      haySiguienteEnCola && enVentanaSiguiente ? (
                         <button
                           type="button"
                           disabled={skippingSong}
                           onClick={() => setConfirmSkipOpen(true)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#e9c176] text-[#261900] text-[11px] font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#e9c176] text-[#261900] text-[11px] font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
                         >
                           <span aria-hidden="true">⏭</span>
-                          <span>Siguiente canción</span>
+                          <span>Siguiente ({formatDuration(skipSecondsLeft)})</span>
+                        </button>
+                      ) : haySiguienteEnCola ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#121414]/70 border border-[#444748]/60 text-[11px] font-medium text-[#8e9192] cursor-not-allowed"
+                        >
+                          <span aria-hidden="true">⏭</span>
+                          <span>Bloqueado (últimos {SKIP_END_BUFFER_SEC}s)</span>
                         </button>
                       ) : (
                         <button
