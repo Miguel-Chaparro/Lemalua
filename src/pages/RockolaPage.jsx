@@ -19,7 +19,8 @@ import {
   getExistingPushSubscription,
   registerAndSubscribePush,
   unsubscribePushSession,
-  playClientChime,
+  unlockClientAudio,
+  triggerLiveAlertFeedback,
 } from '../utils/rockolaPush';
 
 const DEFAULT_CREDIT_PACKAGES = [
@@ -155,12 +156,19 @@ export default function RockolaPage() {
   const pulseTimerRef = useRef(null);
   const activeSongIdRef = useRef(null);
 
-  // Web Push, pedidos QR y obsequios entre mesas
+  // Web Push, alertas en vivo iOS/WebSocket, pedidos QR y obsequios entre mesas
   const [pushState, setPushState] = useState(() => ({
     ...getPushSupportState(),
     subscribed: false,
     loading: false,
   }));
+  const [liveAlertsEnabled, setLiveAlertsEnabled] = useState(true);
+  const liveAlertsEnabledRef = useRef(true);
+  const [showPushPromptCard, setShowPushPromptCard] = useState(false);
+  const [showIosPwaTip, setShowIosPwaTip] = useState(false);
+  const pushAutoAttemptedRef = useRef(false);
+  const baseTitleRef = useRef(typeof document !== 'undefined' ? document.title : 'Lemalua');
+  const titleRestoreTimerRef = useRef(null);
   const [liveAlertBanner, setLiveAlertBanner] = useState(null);
   const liveAlertTimerRef = useRef(null);
 
@@ -257,12 +265,32 @@ export default function RockolaPage() {
     });
   }, []);
 
+  useEffect(() => {
+    liveAlertsEnabledRef.current = liveAlertsEnabled;
+  }, [liveAlertsEnabled]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleUnlock = () => unlockClientAudio();
+    window.addEventListener('pointerdown', handleUnlock, { passive: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+    };
+  }, []);
+
   const showLiveAlert = useCallback((alertPayload) => {
     if (!alertPayload) return;
     setLiveAlertBanner({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ...alertPayload,
     });
+    if (typeof document !== 'undefined' && alertPayload.title) {
+      document.title = `🔔 ${alertPayload.title}`;
+      if (titleRestoreTimerRef.current) clearTimeout(titleRestoreTimerRef.current);
+      titleRestoreTimerRef.current = setTimeout(() => {
+        document.title = baseTitleRef.current || 'Lemalua';
+      }, 6500);
+    }
     if (liveAlertTimerRef.current) clearTimeout(liveAlertTimerRef.current);
     liveAlertTimerRef.current = setTimeout(() => {
       setLiveAlertBanner(null);
@@ -314,6 +342,10 @@ export default function RockolaPage() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
       if (liveAlertTimerRef.current) clearTimeout(liveAlertTimerRef.current);
+      if (titleRestoreTimerRef.current) clearTimeout(titleRestoreTimerRef.current);
+      if (typeof document !== 'undefined' && baseTitleRef.current) {
+        document.title = baseTitleRef.current;
+      }
     };
   }, []);
 
@@ -447,9 +479,8 @@ export default function RockolaPage() {
       },
       onReactionNotice: (notice) => {
         if (!notice?.emoji) return;
-        playClientChime('reaction');
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-          navigator.vibrate(70);
+        if (liveAlertsEnabledRef.current) {
+          triggerLiveAlertFeedback('reaction');
         }
         showLiveAlert({
           kind: 'reaction',
@@ -459,9 +490,15 @@ export default function RockolaPage() {
       },
       onGiftReceived: (gift) => {
         if (!gift?.id) return;
-        playClientChime('gift');
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-          navigator.vibrate([120, 60, 120]);
+        if (liveAlertsEnabledRef.current) {
+          triggerLiveAlertFeedback('gift');
+        }
+        if (typeof document !== 'undefined') {
+          document.title = `🎁 ¡Obsequio de ${gift.referencia_origen || 'otra mesa'}!`;
+          if (titleRestoreTimerRef.current) clearTimeout(titleRestoreTimerRef.current);
+          titleRestoreTimerRef.current = setTimeout(() => {
+            document.title = baseTitleRef.current || 'Lemalua';
+          }, 8000);
         }
         setInteracciones((prev) => ({
           ...prev,
@@ -474,9 +511,8 @@ export default function RockolaPage() {
       },
       onGiftReplyReceived: (gift) => {
         if (!gift?.id) return;
-        playClientChime('reply');
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-          navigator.vibrate([90, 50, 90]);
+        if (liveAlertsEnabledRef.current) {
+          triggerLiveAlertFeedback('reply');
         }
         setInteracciones((prev) => ({
           ...prev,
@@ -724,22 +760,57 @@ export default function RockolaPage() {
 
   const handleTogglePushNotifications = async () => {
     if (!qrToken || pushState.loading) return;
+    unlockClientAudio();
+    const support = getPushSupportState();
+
+    // En iPhone/iPad Safari normal (no PWA) alternamos alertas en vivo con sonido/vibración sin tirar error
+    if (!support.supported) {
+      const nextLive = !liveAlertsEnabled;
+      setLiveAlertsEnabled(nextLive);
+      setPushState((prev) => ({ ...prev, ...support, loading: false }));
+      if (nextLive) {
+        triggerLiveAlertFeedback('reply');
+        setFeedback({
+          type: 'ok',
+          text: '🔔 Alertas en vivo activadas en tu iPhone (sonido + avisos en pantalla mientras mantengas esta página abierta).',
+        });
+      } else {
+        setFeedback({
+          type: 'ok',
+          text: '🔕 Sonido de alertas en vivo silenciado. Seguirás viendo los avisos en pantalla.',
+        });
+      }
+      return;
+    }
+
     setPushState((prev) => ({ ...prev, loading: true }));
     setFeedback(null);
     try {
       if (pushState.subscribed) {
         await unsubscribePushSession(qrToken);
-        setPushState((prev) => ({ ...prev, subscribed: false, loading: false }));
+        setPushState((prev) => ({ ...prev, ...support, subscribed: false, loading: false }));
         setFeedback({ type: 'ok', text: 'Notificaciones Push desactivadas en este celular.' });
       } else {
-        await registerAndSubscribePush(qrToken);
+        const res = await registerAndSubscribePush(qrToken);
+        if (res?.fallbackInApp) {
+          setLiveAlertsEnabled(true);
+          setPushState((prev) => ({ ...prev, ...getPushSupportState(), subscribed: false, loading: false }));
+          triggerLiveAlertFeedback('reply');
+          setFeedback({
+            type: 'ok',
+            text: '🔔 Alertas en vivo con sonido activadas en esta página.',
+          });
+          return;
+        }
+        setLiveAlertsEnabled(true);
+        setShowPushPromptCard(false);
         setPushState((prev) => ({
           ...prev,
           ...getPushSupportState(),
           subscribed: true,
           loading: false,
         }));
-        playClientChime('reply');
+        triggerLiveAlertFeedback('reply');
         setFeedback({
           type: 'ok',
           text: '🔔 ¡Notificaciones activadas! Recibirás avisos de obsequios, respuestas y reacciones.',
@@ -757,6 +828,78 @@ export default function RockolaPage() {
       });
     }
   };
+
+  const handleDismissPushPrompt = () => {
+    setShowPushPromptCard(false);
+    try {
+      sessionStorage.setItem('rockola_push_prompt_dismissed', '1');
+    } catch {
+      // ignore
+    }
+  };
+
+  // Al iniciar sesión QR, intenta pedir Push automáticamente si el navegador lo permite, o muestra tarjeta de 1 toque / alertas en vivo iOS
+  useEffect(() => {
+    if (!qrToken || !sesion || pushAutoAttemptedRef.current) return undefined;
+    pushAutoAttemptedRef.current = true;
+    let active = true;
+
+    (async () => {
+      const support = getPushSupportState();
+      const existing = await getExistingPushSubscription();
+      if (!active) return;
+
+      if (existing && support.supported && support.permission === 'granted') {
+        setPushState((prev) => ({ ...prev, ...support, subscribed: true, loading: false }));
+        setShowPushPromptCard(false);
+        return;
+      }
+
+      if (support.supported && support.permission === 'default') {
+        let autoWorked = false;
+        try {
+          const res = await registerAndSubscribePush(qrToken);
+          if (active && res?.subscribed) {
+            autoWorked = true;
+            setPushState((prev) => ({
+              ...prev,
+              ...getPushSupportState(),
+              subscribed: true,
+              loading: false,
+            }));
+            setShowPushPromptCard(false);
+          }
+        } catch {
+          // Algunos móviles (Android Chrome / iOS) exigen toque explícito del usuario para requestPermission()
+        }
+        if (active && !autoWorked) {
+          let dismissed = false;
+          try {
+            dismissed = sessionStorage.getItem('rockola_push_prompt_dismissed') === '1';
+          } catch {
+            dismissed = false;
+          }
+          if (!dismissed) setShowPushPromptCard(true);
+        }
+        return;
+      }
+
+      if (support.isIosSafariNotStandalone) {
+        setLiveAlertsEnabled(true);
+        let dismissed = false;
+        try {
+          dismissed = sessionStorage.getItem('rockola_push_prompt_dismissed') === '1';
+        } catch {
+          dismissed = false;
+        }
+        if (!dismissed) setShowPushPromptCard(true);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [qrToken, sesion]);
 
   const handleConfirmarPedidoQr = async () => {
     const items = Object.entries(orderCart)
@@ -1108,7 +1251,43 @@ export default function RockolaPage() {
 
   const isSpotifyTv = sesion?.televisor?.tipo_conexion === 'spotify_connect';
   const waitingInQueueIds = new Set((colaData.cola_tv || []).map((c) => c.youtube_video_id));
+  const orderCartCount = Object.values(orderCart).reduce(
+    (sum, qty) => sum + (Number(qty) > 0 ? Number(qty) : 0),
+    0
+  );
+  const misCancionesCount = (colaData.mis_canciones || []).length;
   const totalColaActiva = (colaData.cola_tv || []).length + (colaData.sonando_ahora ? 1 : 0);
+
+  const navTabs = [
+    { id: 'buscar', icon: '🔍', label: 'Buscar', shortLabel: 'Buscar', badge: 0 },
+    { id: 'cola', icon: '🎵', label: `Cola (${totalColaActiva})`, shortLabel: 'Cola', badge: totalColaActiva },
+    { id: 'mias', icon: '📋', label: `Pedidos (${misCancionesCount})`, shortLabel: 'Pedidos', badge: misCancionesCount },
+    ...(permitirPedidosQr
+      ? [{ id: 'carta', icon: '🍽️', label: '🍽️ Pedir', shortLabel: 'Pedir', badge: orderCartCount }]
+      : []),
+    ...(permitirObsequiosMesas
+      ? [
+          {
+            id: 'obsequios',
+            icon: '🎁',
+            label: '🎁 Obsequiar',
+            shortLabel: 'Obsequiar',
+            badge: obsequiosSinResponder,
+            alertBadge: obsequiosSinResponder > 0,
+          },
+        ]
+      : []),
+    ...(permitirCompraCreditos
+      ? [{ id: 'creditos', icon: '⚡', label: 'Créditos', shortLabel: 'Créditos', badge: 0 }]
+      : []),
+  ];
+
+  const handleSelectNavTab = (tabId) => {
+    setActiveTab(tabId);
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
   const costoPrioridad = Number(colaData.costo_prioridad ?? sesion?.reglas?.costo_prioridad ?? 3) || 3;
   const prioridadActiva =
     colaData.prioridad_activa || (colaData.cola_tv || []).find((c) => Boolean(c.prioritaria)) || null;
@@ -1118,7 +1297,7 @@ export default function RockolaPage() {
   const puedePasarSiguiente = esMiCancionSonando && haySiguienteEnCola && enVentanaSiguiente;
 
   return (
-    <div className="min-h-screen w-full max-w-full bg-[#121414] text-[#e3e2e2] pb-24 overflow-x-clip">
+    <div className="min-h-screen w-full max-w-full bg-[#121414] text-[#e3e2e2] pb-28 sm:pb-16 overflow-x-clip">
       {/* Cabecera compacta optimizada para móvil */}
       <header className="sticky top-0 z-30 w-full bg-[#121414]/95 backdrop-blur border-b border-[#444748]/60">
         <div className="max-w-3xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2.5">
@@ -1219,18 +1398,32 @@ export default function RockolaPage() {
               disabled={pushState.loading}
               onClick={handleTogglePushNotifications}
               title={
-                pushState.subscribed
-                  ? 'Notificaciones Push activas (toca para desactivar)'
-                  : 'Activar notificaciones Push de obsequios, respuestas y reacciones'
+                !pushState.supported
+                  ? liveAlertsEnabled
+                    ? 'Alertas en vivo con sonido activas en iPhone'
+                    : 'Activar sonido de alertas en vivo'
+                  : pushState.subscribed
+                    ? 'Notificaciones Push activas (toca para desactivar)'
+                    : 'Activar notificaciones Push de obsequios, respuestas y reacciones'
               }
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold transition ${
-                pushState.subscribed
+                (!pushState.supported ? liveAlertsEnabled : pushState.subscribed)
                   ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
                   : 'bg-[#2a2210] border-[#e9c176]/50 text-[#ffdea5] hover:bg-[#604403]/70'
               }`}
             >
-              <span aria-hidden="true">🔔</span>
-              <span>{pushState.loading ? '...' : pushState.subscribed ? 'Alertas ON' : 'Activar alertas'}</span>
+              <span aria-hidden="true">{!pushState.supported && !liveAlertsEnabled ? '🔕' : '🔔'}</span>
+              <span>
+                {pushState.loading
+                  ? '...'
+                  : !pushState.supported
+                    ? liveAlertsEnabled
+                      ? 'En vivo ON'
+                      : 'Sonido OFF'
+                    : pushState.subscribed
+                      ? 'Alertas ON'
+                      : 'Activar alertas'}
+              </span>
             </button>
             <Link to={cartaMesaUrl} className="sm:hidden text-[#c4c7c7] hover:text-[#e9c176]">
               Carta
@@ -1245,23 +1438,15 @@ export default function RockolaPage() {
           </div>
         </div>
 
-        {/* Tabs táctiles cómodas en celular */}
-        <div className="max-w-3xl mx-auto px-2 sm:px-4 flex overflow-x-auto border-t border-[#444748]/40">
-          {[
-            { id: 'buscar', label: 'Buscar' },
-            { id: 'cola', label: `Cola (${totalColaActiva})` },
-            { id: 'mias', label: `Pedidos (${(colaData.mis_canciones || []).length})` },
-            ...(permitirPedidosQr ? [{ id: 'carta', label: '🍽️ Pedir' }] : []),
-            ...(permitirObsequiosMesas
-              ? [{ id: 'obsequios', label: '🎁 Obsequiar', badge: obsequiosSinResponder }]
-              : []),
-            ...(permitirCompraCreditos ? [{ id: 'creditos', label: 'Créditos' }] : []),
-          ].map((t) => (
+        {/* Tabs de escritorio/tablet (en móvil usamos barra inferior fija sin scroll horizontal) */}
+        <nav aria-label="Secciones de rockola" className="hidden sm:flex max-w-3xl mx-auto px-4 border-t border-[#444748]/40">
+          {navTabs.map((t) => (
             <button
               key={t.id}
               type="button"
-              onClick={() => setActiveTab(t.id)}
-              className={`relative shrink-0 flex-1 min-w-[74px] min-h-[44px] py-2.5 px-2 text-xs sm:text-sm font-medium border-b-2 transition text-center whitespace-nowrap ${
+              aria-current={activeTab === t.id ? 'page' : undefined}
+              onClick={() => handleSelectNavTab(t.id)}
+              className={`relative shrink-0 flex-1 min-h-[44px] py-2.5 px-2 text-sm font-medium border-b-2 transition text-center whitespace-nowrap ${
                 activeTab === t.id
                   ? 'border-[#e9c176] text-[#e9c176]'
                   : 'border-transparent text-[#c4c7c7] hover:text-[#e3e2e2]'
@@ -1269,16 +1454,108 @@ export default function RockolaPage() {
             >
               <span>{t.label}</span>
               {t.badge > 0 && (
-                <span className="ml-1 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                <span
+                  className={`ml-1 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold ${
+                    t.alertBadge ? 'bg-rose-500 text-white' : 'bg-[#604403] text-[#ffdea5]'
+                  }`}
+                >
                   {t.badge}
                 </span>
               )}
             </button>
           ))}
-        </div>
+        </nav>
       </header>
 
-      <main className="w-full max-w-3xl mx-auto px-3 sm:px-4 pt-4 space-y-4 overflow-x-clip">
+      <main className="w-full max-w-3xl mx-auto px-3 sm:px-4 pt-3 sm:pt-4 space-y-3.5 sm:space-y-4 overflow-x-clip">
+        {/* Tarjeta inicial para activar notificaciones al entrar (sin errores ni pasos forzados en iPhone) */}
+        {showPushPromptCard && !pushState.subscribed && (
+          <div className="w-full max-w-full rounded-2xl p-3 sm:p-3.5 bg-[#1b1913] border border-[#e9c176]/60 shadow-lg space-y-2">
+            {pushState.supported ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-[#ffdea5]">
+                    🔔 Activa las notificaciones de tu mesa
+                  </p>
+                  <p className="text-[11px] text-[#c4c7c7]">
+                    Entérate al instante cuando otra mesa te envíe un obsequio, responda o reaccione a tu canción.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleDismissPushPrompt}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#444748] text-xs text-[#c4c7c7] hover:text-white transition"
+                  >
+                    Ahora no
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pushState.loading}
+                    onClick={handleTogglePushNotifications}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#e9c176] text-[#261900] text-xs font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
+                  >
+                    {pushState.loading ? 'Activando...' : 'Permitir alertas'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-[#ffdea5]">
+                      🔔 Alertas en vivo activas en tu iPhone
+                    </p>
+                    <p className="text-[11px] text-[#c4c7c7]">
+                      Sin instalar nada: verás y escucharás al instante obsequios, respuestas y reacciones mientras mantengas esta pantalla abierta.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Cerrar aviso"
+                    onClick={handleDismissPushPrompt}
+                    className="text-xs text-[#8e9192] hover:text-white px-1.5 py-0.5 shrink-0"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unlockClientAudio();
+                      setLiveAlertsEnabled(true);
+                      triggerLiveAlertFeedback('reply');
+                      handleDismissPushPrompt();
+                      setFeedback({
+                        type: 'ok',
+                        text: '🔔 Sonido y alertas en vivo listos en tu iPhone.',
+                      });
+                    }}
+                    className="min-h-[36px] px-3 py-1 rounded-xl bg-[#e9c176] text-[#261900] text-xs font-bold hover:bg-[#ffdea5] transition"
+                  >
+                    🔊 Activar sonido aquí
+                  </button>
+                  {pushState.isIosSafariNotStandalone && (
+                    <button
+                      type="button"
+                      onClick={() => setShowIosPwaTip((v) => !v)}
+                      className="min-h-[36px] px-3 py-1 rounded-xl border border-[#444748] text-[11px] text-[#c4c7c7] hover:text-[#ffdea5] transition"
+                    >
+                      {showIosPwaTip ? 'Ocultar ayuda iPhone' : '¿Alertas con pantalla bloqueada?'}
+                    </button>
+                  )}
+                </div>
+                {showIosPwaTip && pushState.isIosSafariNotStandalone && (
+                  <p className="text-[11px] text-[#c4c7c7] bg-[#121414] border border-[#444748]/60 rounded-xl p-2.5">
+                    Apple solo habilita notificaciones con el navegador cerrado si guardas la página: toca{' '}
+                    <strong className="text-[#ffdea5]">Compartir → Agregar a pantalla de inicio</strong> y ábrela desde el ícono creado. Si prefieres no hacerlo, las alertas en vivo aquí funcionan directo.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {/* Tarjeta Sonando Ahora */}
         {colaData.sonando_ahora && (
           <div className="w-full max-w-full overflow-hidden bg-gradient-to-r from-[#231f16] to-[#1a1c1c] border border-[#e9c176]/50 rounded-2xl p-3 sm:p-3.5 flex flex-col gap-2.5 shadow-lg christmas-shimmer">
@@ -2719,7 +2996,7 @@ export default function RockolaPage() {
       {(floatingParticles.length > 0 || recentReactionToast) && (
         <div
           aria-hidden="true"
-          className="fixed right-2 sm:right-6 bottom-16 z-40 pointer-events-none w-36 sm:w-44 h-[55vh] overflow-visible select-none"
+          className="fixed right-2 sm:right-6 bottom-24 sm:bottom-16 z-40 pointer-events-none w-36 sm:w-44 h-[52vh] overflow-visible select-none"
         >
           {floatingParticles.map((p) => (
             <span
@@ -2754,6 +3031,49 @@ export default function RockolaPage() {
           )}
         </div>
       )}
+
+      {/* Barra inferior fija de acceso rápido en celular (Buscar, Cola, Pedidos, Pedir, Obsequiar, Créditos) */}
+      <nav
+        aria-label="Navegación rápida móvil"
+        style={{
+          gridTemplateColumns: `repeat(${navTabs.length}, minmax(0, 1fr))`,
+          paddingBottom: 'max(0.45rem, env(safe-area-inset-bottom, 0px))',
+        }}
+        className="sm:hidden fixed bottom-0 inset-x-0 z-40 grid bg-[#121414]/95 backdrop-blur-md border-t border-[#444748]/80 shadow-[0_-8px_24px_rgba(0,0,0,0.55)]"
+      >
+        {navTabs.map((t) => {
+          const isActive = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => handleSelectNavTab(t.id)}
+              className={`relative flex flex-col items-center justify-center min-h-[54px] px-0.5 pt-1.5 pb-1 transition border-t-2 ${
+                isActive
+                  ? 'border-[#e9c176] bg-[#2a2210]/70 text-[#ffdea5]'
+                  : 'border-transparent text-[#c4c7c7] hover:text-[#e3e2e2]'
+              }`}
+            >
+              <span className="text-base leading-none" aria-hidden="true">
+                {t.icon}
+              </span>
+              <span className="mt-1 text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
+                {t.shortLabel}
+              </span>
+              {t.badge > 0 && (
+                <span
+                  className={`absolute top-1 right-1 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold leading-none ${
+                    t.alertBadge ? 'bg-rose-500 text-white' : 'bg-[#604403] text-[#ffdea5] border border-[#e9c176]/50'
+                  }`}
+                >
+                  {t.badge > 99 ? '99+' : t.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

@@ -15,7 +15,14 @@ function base64UrlToUint8Array(base64Url) {
 
 export function getPushSupportState() {
   if (typeof window === 'undefined') {
-    return { supported: false, permission: 'default', isIosSafariNotStandalone: false };
+    return {
+      supported: false,
+      permission: 'default',
+      isIos: false,
+      isStandalone: false,
+      isIosSafariNotStandalone: false,
+      mode: 'in_app',
+    };
   }
   const hasPush =
     'Notification' in window &&
@@ -29,7 +36,10 @@ export function getPushSupportState() {
   return {
     supported: hasPush,
     permission: 'Notification' in window ? Notification.permission : 'unsupported',
+    isIos,
+    isStandalone,
     isIosSafariNotStandalone: isIos && !isStandalone,
+    mode: hasPush ? 'push' : 'in_app',
   };
 }
 
@@ -48,9 +58,9 @@ export async function registerAndSubscribePush(token) {
   const state = getPushSupportState();
   if (!state.supported) {
     if (state.isIosSafariNotStandalone) {
-      throw new Error('En iPhone/iPad debes pulsar "Compartir → Agregar a pantalla de inicio" para activar notificaciones Push.');
+      return { subscribed: false, fallbackInApp: true, reason: 'ios_safari_no_push' };
     }
-    throw new Error('Tu navegador no soporta notificaciones Push.');
+    return { subscribed: false, fallbackInApp: true, reason: 'unsupported_browser' };
   }
 
   let permission = Notification.permission;
@@ -80,7 +90,7 @@ export async function registerAndSubscribePush(token) {
 
   const jsonSub = typeof sub.toJSON === 'function' ? sub.toJSON() : sub;
   await subscribePush(token, jsonSub);
-  return jsonSub;
+  return { ...(jsonSub || {}), subscribed: true, fallbackInApp: false };
 }
 
 export async function unsubscribePushSession(token) {
@@ -95,6 +105,20 @@ export async function unsubscribePushSession(token) {
   }
   if (token) {
     await unsubscribePush(token, endpoint).catch(() => {});
+  }
+}
+
+export function unlockClientAudio() {
+  if (typeof window === 'undefined') return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!sharedClientAudioCtx) sharedClientAudioCtx = new Ctx();
+    if (sharedClientAudioCtx.state === 'suspended') {
+      sharedClientAudioCtx.resume().catch(() => {});
+    }
+  } catch {
+    // ignore
   }
 }
 
@@ -130,5 +154,18 @@ export function playClientChime(kind = 'gift') {
     });
   } catch {
     // Silenciar si el navegador bloquea AudioContext sin gesto previo
+  }
+}
+
+export function triggerLiveAlertFeedback(kind = 'gift') {
+  playClientChime(kind);
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    const pattern =
+      kind === 'reaction' ? 70 : kind === 'reply' ? [90, 50, 90] : [120, 60, 120];
+    try {
+      navigator.vibrate(pattern);
+    } catch {
+      // ignore
+    }
   }
 }
