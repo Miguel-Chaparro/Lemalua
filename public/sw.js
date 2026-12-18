@@ -1,3 +1,11 @@
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener('push', (event) => {
   let payload = {};
   try {
@@ -9,6 +17,12 @@ self.addEventListener('push', (event) => {
     };
   }
 
+  const pushType = payload?.data?.type || '';
+  const highAlert =
+    pushType === 'gift_received' ||
+    pushType === 'order_accepted' ||
+    pushType === 'waiter_on_the_way';
+
   const title = payload.title || 'Lemalua Rockola';
   const options = {
     body: payload.body || 'Revisa tu mesa en Lemalua.',
@@ -16,7 +30,9 @@ self.addEventListener('push', (event) => {
     badge: '/favicon.png',
     tag: payload.tag || 'lemalua-rockola',
     renotify: true,
-    vibrate: [140, 70, 140],
+    silent: false,
+    requireInteraction: highAlert,
+    vibrate: highAlert ? [220, 100, 220, 100, 280] : [180, 80, 180],
     data: payload.data || {},
   };
 

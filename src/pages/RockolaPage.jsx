@@ -166,7 +166,7 @@ export default function RockolaPage() {
   const [liveAlertsEnabled, setLiveAlertsEnabled] = useState(true);
   const liveAlertsEnabledRef = useRef(true);
   const [showPushPromptCard, setShowPushPromptCard] = useState(false);
-  const [showIosPwaTip, setShowIosPwaTip] = useState(false);
+  const [iosInstallModalOpen, setIosInstallModalOpen] = useState(false);
   const pushAutoAttemptedRef = useRef(false);
   const baseTitleRef = useRef(typeof document !== 'undefined' ? document.title : 'Lemalua');
   const titleRestoreTimerRef = useRef(null);
@@ -927,6 +927,25 @@ export default function RockolaPage() {
     }
   };
 
+  const handleOpenIosShareSheet = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${sesion?.empresa?.empresa_nombre || 'Lemalua'} Rockola`,
+          text: 'Agrega tu mesa a la pantalla de inicio para recibir notificaciones con el celular bloqueado.',
+          url: typeof window !== 'undefined' ? window.location.href : undefined,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    setFeedback({
+      type: 'ok',
+      text: 'En iPhone pulsa el botón Compartir (⬆️) en la barra inferior de Safari y elige "Agregar a pantalla de inicio".',
+    });
+  };
+
   // Al iniciar sesión QR, intenta pedir Push automáticamente si el navegador lo permite, o muestra tarjeta de 1 toque / alertas en vivo iOS
   useEffect(() => {
     if (!qrToken || !sesion || pushAutoAttemptedRef.current) return undefined;
@@ -1675,19 +1694,13 @@ export default function RockolaPage() {
                   {pushState.isIosSafariNotStandalone && (
                     <button
                       type="button"
-                      onClick={() => setShowIosPwaTip((v) => !v)}
-                      className="min-h-[36px] px-3 py-1 rounded-xl border border-[#444748] text-[11px] text-[#c4c7c7] hover:text-[#ffdea5] transition"
+                      onClick={() => setIosInstallModalOpen(true)}
+                      className="min-h-[36px] px-3 py-1 rounded-xl border border-[#e9c176]/60 bg-[#2a2210]/80 text-[11px] font-semibold text-[#ffdea5] hover:bg-[#604403] transition"
                     >
-                      {showIosPwaTip ? 'Ocultar ayuda iPhone' : '¿Alertas con pantalla bloqueada?'}
+                      📲 Vibrar con celular cerrado (iPhone)
                     </button>
                   )}
                 </div>
-                {showIosPwaTip && pushState.isIosSafariNotStandalone && (
-                  <p className="text-[11px] text-[#c4c7c7] bg-[#121414] border border-[#444748]/60 rounded-xl p-2.5">
-                    Apple solo habilita notificaciones con el navegador cerrado si guardas la página: toca{' '}
-                    <strong className="text-[#ffdea5]">Compartir → Agregar a pantalla de inicio</strong> y ábrela desde el ícono creado. Si prefieres no hacerlo, las alertas en vivo aquí funcionan directo.
-                  </p>
-                )}
               </div>
             )}
           </div>
@@ -3214,6 +3227,76 @@ export default function RockolaPage() {
             >
               Responder después
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Guía visual iPhone: Compartir -> Agregar a pantalla de inicio para Push/vibración con pantalla cerrada */}
+      {iosInstallModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/75 rounded-2xl p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-bold">
+                  📲 Activar alertas en iPhone
+                </p>
+                <h2 className="font-headline-sm text-lg text-[#ffdea5] mt-1">
+                  Recibe vibración con el celular cerrado
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar guía"
+                onClick={() => setIosInstallModalOpen(false)}
+                className="text-sm text-[#c4c7c7] hover:text-white px-2 py-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-[#121414] border border-[#444748]/70 rounded-xl p-3.5 space-y-2.5 text-xs text-[#e3e2e2]">
+              <p className="leading-relaxed">
+                Por seguridad de Apple, Safari solo permite avisos y vibración con el celular bloqueado si agregas esta página en 3 toques:
+              </p>
+              <ol className="space-y-1.5 text-[#c4c7c7]">
+                <li>
+                  <strong className="text-[#ffdea5]">1.</strong> Pulsa el ícono{' '}
+                  <strong className="text-white">Compartir (⬆️)</strong> en la barra inferior de Safari (o usa el botón de abajo).
+                </li>
+                <li>
+                  <strong className="text-[#ffdea5]">2.</strong> Desliza y toca{' '}
+                  <strong className="text-white">&quot;Agregar a pantalla de inicio&quot;</strong> →{' '}
+                  <strong className="text-white">&quot;Agregar&quot;</strong>.
+                </li>
+                <li>
+                  <strong className="text-[#ffdea5]">3.</strong> Abre el nuevo ícono en tu pantalla y acepta{' '}
+                  <strong className="text-white">Permitir alertas</strong>.
+                </li>
+              </ol>
+            </div>
+
+            <div className="space-y-2">
+              {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                <button
+                  type="button"
+                  onClick={handleOpenIosShareSheet}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] font-bold text-sm hover:bg-[#ffdea5] transition"
+                >
+                  ⬆️ Abrir menú Compartir ahora
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIosInstallModalOpen(false)}
+                className="w-full min-h-[40px] px-4 py-2 rounded-xl border border-[#444748] text-xs font-medium text-[#c4c7c7] hover:text-white transition"
+              >
+                Seguir usando alertas en vivo en Safari
+              </button>
+            </div>
+
+            <div className="sm:hidden text-center text-[11px] text-[#ffdea5]/90 pt-1 animate-bounce">
+              ↓ Toca Compartir (⬆️) en la barra inferior de Safari ↓
+            </div>
           </div>
         </div>
       )}
