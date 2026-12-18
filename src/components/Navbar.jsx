@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { GlobalRockolaGiftHeader } from './GiftHeaderBanner';
 import { useCart } from '../context/CartContext';
 import { useCatalog } from '../context/CatalogContext';
 
@@ -93,6 +94,7 @@ export default function Navbar({ onOpenCart, onOpenAuth }) {
   return (
     <>
       <header className="fixed top-0 w-full bg-background/80 backdrop-blur-xl z-50 border-b border-outline-variant/30">
+        <GlobalRockolaGiftHeader />
         <nav className="flex justify-between items-center px-4 md:px-margin-desktop py-4 md:py-base max-w-container-max mx-auto">
 
           {/* Logo */}

@@ -23,6 +23,10 @@ import {
   unlockClientAudio,
   triggerLiveAlertFeedback,
 } from '../utils/rockolaPush';
+import {
+  GiftHeaderBanner,
+  ROCKOLA_TOKEN_STORAGE_KEY,
+} from '../components/GiftHeaderBanner';
 
 const DEFAULT_CREDIT_PACKAGES = [
   {
@@ -369,6 +373,11 @@ export default function RockolaPage() {
       'ROCKOLA_DESACTIVADA',
     ]);
     if (blockedCodes.has(err?.code) || err?.status === 401 || err?.status === 403) {
+      try {
+        sessionStorage.removeItem(ROCKOLA_TOKEN_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
       setBlockedInfo({
         code: err.code,
         message:
@@ -399,7 +408,14 @@ export default function RockolaPage() {
       if (!silent) setLoading(true);
       try {
         const estadoRes = await getRockolaEstado(qrToken);
-        if (estadoRes?.sesion) setSesion(estadoRes.sesion);
+        if (estadoRes?.sesion) {
+          setSesion(estadoRes.sesion);
+          try {
+            sessionStorage.setItem(ROCKOLA_TOKEN_STORAGE_KEY, qrToken);
+          } catch {
+            // ignore
+          }
+        }
         if (estadoRes?.cola) {
           setColaData(estadoRes.cola);
           syncReactionStatsFromCola(estadoRes.cola);
@@ -505,7 +521,7 @@ export default function RockolaPage() {
           triggerLiveAlertFeedback('gift');
         }
         if (typeof document !== 'undefined') {
-          document.title = `🎁 ¡Obsequio de ${gift.referencia_origen || 'otra mesa'}!`;
+          document.title = `🎁 ¡${gift.referencia_origen || 'Otra mesa'} l@s invitó!`;
           if (titleRestoreTimerRef.current) clearTimeout(titleRestoreTimerRef.current);
           titleRestoreTimerRef.current = setTimeout(() => {
             document.title = baseTitleRef.current || 'Lemalua';
@@ -1105,7 +1121,7 @@ export default function RockolaPage() {
       }
       setFeedback({
         type: 'ok',
-        text: `🎁 ¡Obsequio enviado a ${res?.obsequio?.referencia_destino || 'la mesa'}! Ya notificamos al mesero y a su mesa.`,
+        text: `🎁 ¡Obsequio enviado a ${res?.obsequio?.referencia_destino || 'la mesa'}! Ya notificamos al mesero y a l@s invitad@s.`,
       });
     } catch (err) {
       if (!handleBlockedError(err)) {
@@ -1278,9 +1294,10 @@ export default function RockolaPage() {
     interacciones.mensajes_respuesta?.length > 0
       ? interacciones.mensajes_respuesta
       : sesion?.mensajes_respuesta || [];
-  const obsequiosSinResponder = (interacciones.obsequios_recibidos || []).filter(
+  const pendingReceivedGifts = (interacciones.obsequios_recibidos || []).filter(
     (g) => !g.respuesta_codigo
-  ).length;
+  );
+  const obsequiosSinResponder = pendingReceivedGifts.length;
   const paquetesCreditos = permitirCompraCreditos
     ? Array.isArray(sesion?.paquetes_creditos) && sesion.paquetes_creditos.length > 0
       ? sesion.paquetes_creditos
@@ -1435,6 +1452,14 @@ export default function RockolaPage() {
     <div className="min-h-screen w-full max-w-full bg-[#121414] text-[#e3e2e2] pb-28 sm:pb-16 overflow-x-clip">
       {/* Cabecera compacta optimizada para móvil */}
       <header className="sticky top-0 z-30 w-full bg-[#121414]/95 backdrop-blur border-b border-[#444748]/60">
+        {permitirObsequiosMesas && pendingReceivedGifts.length > 0 && (
+          <GiftHeaderBanner
+            pendingGifts={pendingReceivedGifts}
+            replyMessages={mensajesRespuesta}
+            replyingGiftId={replyingGiftId}
+            onReply={handleResponderObsequio}
+          />
+        )}
         <div className="max-w-3xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
@@ -1852,27 +1877,6 @@ export default function RockolaPage() {
               ✕
             </button>
           </div>
-        )}
-
-        {permitirObsequiosMesas && obsequiosSinResponder > 0 && activeTab !== 'obsequios' && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('obsequios')}
-            className="w-full text-left rounded-2xl px-4 py-3 bg-gradient-to-r from-rose-950/60 to-[#231f16] border border-[#e9c176]/70 flex items-center justify-between gap-3 hover:border-[#ffdea5] transition"
-          >
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-bold text-[#ffdea5]">
-                🎁 ¡Tienes {obsequiosSinResponder}{' '}
-                {obsequiosSinResponder === 1 ? 'obsequio recibido' : 'obsequios recibidos'} por agradecer!
-              </p>
-              <p className="text-[11px] text-[#c4c7c7]">
-                Toca aquí para ver quién te lo envió y responder con un saludo cordial.
-              </p>
-            </div>
-            <span className="shrink-0 px-3 py-1.5 rounded-xl bg-[#e9c176] text-[#261900] text-xs font-bold">
-              Responder
-            </span>
-          </button>
         )}
 
         {/* Alertas */}
@@ -2616,60 +2620,36 @@ export default function RockolaPage() {
               String(p.marca || '').toLowerCase().includes(q)
             );
           });
+          const respondedGifts = (interacciones.obsequios_recibidos || []).filter(
+            (obs) => Boolean(obs.respuesta_codigo)
+          );
           return (
             <section className="space-y-4 w-full max-w-full overflow-x-clip">
-              {/* Obsequios recibidos */}
-              {interacciones.obsequios_recibidos.length > 0 && (
-                <div className="space-y-2.5">
-                  <h2 className="font-headline-sm text-base text-[#ffdea5]">
-                    🎁 Obsequios recibidos en tu mesa
+              {/* Historial breve de obsequios ya agradecidos (los pendientes aparecen en el banner superior de la cabecera) */}
+              {respondedGifts.length > 0 && (
+                <div className="space-y-2">
+                  <h2 className="font-headline-sm text-sm text-[#c4c7c7]">
+                    🥂 Obsequios agradecidos ({respondedGifts.length})
                   </h2>
-                  {interacciones.obsequios_recibidos.map((obs) => (
+                  {respondedGifts.map((obs) => (
                     <div
                       key={obs.id}
-                      className="bg-gradient-to-r from-[#231f16] to-[#1a1c1c] border border-[#e9c176]/60 rounded-2xl p-4 space-y-2.5"
+                      className="bg-[#181818] border border-[#444748]/60 rounded-2xl p-3.5 space-y-1.5"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-bold text-[#e9c176]">
-                            De: {obs.referencia_origen}
-                          </p>
-                          <p className="text-sm font-semibold text-[#ffdea5] mt-0.5">
-                            {obs.resumen_productos}
-                          </p>
-                          <p className="text-xs text-[#e3e2e2] italic mt-1">
-                            &quot;{obs.mensaje_envio_texto}&quot;
-                          </p>
-                        </div>
-                        <span className="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                          Cortesía
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-[#e9c176]">
+                          🎁 De {obs.referencia_origen}: {obs.resumen_productos}
+                        </p>
+                        <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                          Respondido
                         </span>
                       </div>
-
-                      {obs.respuesta_texto ? (
-                        <div className="rounded-xl bg-[#121414]/80 border border-[#444748]/60 px-3 py-2 text-xs text-emerald-300">
-                          ✓ Ya respondiste: &quot;{obs.respuesta_texto}&quot;
-                        </div>
-                      ) : (
-                        <div className="space-y-1.5 pt-1 border-t border-[#e9c176]/20">
-                          <p className="text-[11px] text-[#c4c7c7] font-medium">
-                            Responde con un saludo cordial:
-                          </p>
-                          <div className="flex flex-wrap gap-1.5">
-                            {mensajesRespuesta.map((msg) => (
-                              <button
-                                key={msg.codigo}
-                                type="button"
-                                disabled={replyingGiftId === obs.id}
-                                onClick={() => handleResponderObsequio(obs.id, msg.codigo)}
-                                className="px-2.5 py-1.5 rounded-xl bg-[#2a2210] hover:bg-[#e9c176] hover:text-[#261900] border border-[#e9c176]/50 text-xs text-[#ffdea5] font-medium transition disabled:opacity-50"
-                              >
-                                {msg.texto}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                      <p className="text-[11px] text-[#e3e2e2]/80 italic">
+                        &quot;{obs.mensaje_envio_texto}&quot;
+                      </p>
+                      <p className="text-[11px] text-emerald-300">
+                        ✓ Tu respuesta: &quot;{obs.respuesta_texto}&quot;
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -3184,10 +3164,10 @@ export default function RockolaPage() {
           <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/80 rounded-2xl p-5 space-y-4 shadow-2xl">
             <div>
               <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-bold">
-                🎁 ¡Nuevo obsequio para tu mesa!
+                🎁 ¡Nuevo obsequio para su mesa!
               </p>
               <h2 className="font-headline-sm text-xl text-[#ffdea5] mt-1">
-                De {incomingGiftModal.referencia_origen}
+                {incomingGiftModal.referencia_origen} l@s invitó
               </h2>
             </div>
 
@@ -3197,13 +3177,13 @@ export default function RockolaPage() {
                 &quot;{incomingGiftModal.mensaje_envio_texto}&quot;
               </p>
               <p className="text-[11px] text-[#8e9192] pt-1 border-t border-[#444748]/40">
-                El mesero o barra ya fue notificado para llevarlo a tu mesa.
+                El mesero o barra ya fue notificado para llevarlo a su mesa.
               </p>
             </div>
 
             <div className="space-y-2">
               <p className="text-xs font-semibold text-[#c4c7c7]">
-                Envía un saludo cordial de regreso:
+                Envíen un saludo cordial para tod@s:
               </p>
               <div className="flex flex-col gap-1.5">
                 {mensajesRespuesta.map((msg) => (
