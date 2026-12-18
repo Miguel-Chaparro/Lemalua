@@ -171,6 +171,7 @@ export default function RockolaPage() {
   const liveAlertsEnabledRef = useRef(true);
   const [showPushPromptCard, setShowPushPromptCard] = useState(false);
   const [iosInstallModalOpen, setIosInstallModalOpen] = useState(false);
+  const [copiedMesaLink, setCopiedMesaLink] = useState(false);
   const pushAutoAttemptedRef = useRef(false);
   const baseTitleRef = useRef(typeof document !== 'undefined' ? document.title : 'Lemalua');
   const titleRestoreTimerRef = useRef(null);
@@ -943,23 +944,16 @@ export default function RockolaPage() {
     }
   };
 
-  const handleOpenIosShareSheet = async () => {
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({
-          title: `${sesion?.empresa?.empresa_nombre || 'Lemalua'} Rockola`,
-          text: 'Agrega tu mesa a la pantalla de inicio para recibir notificaciones con el celular bloqueado.',
-          url: typeof window !== 'undefined' ? window.location.href : undefined,
-        });
-        return;
-      } catch (err) {
-        if (err?.name === 'AbortError') return;
+  const handleCopyMesaLink = async () => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(window.location.href);
       }
+      setCopiedMesaLink(true);
+      setTimeout(() => setCopiedMesaLink(false), 3000);
+    } catch {
+      setCopiedMesaLink(false);
     }
-    setFeedback({
-      type: 'ok',
-      text: 'En iPhone pulsa el botón Compartir (⬆️) en la barra inferior de Safari y elige "Agregar a pantalla de inicio".',
-    });
   };
 
   // Al iniciar sesión QR, intenta pedir Push automáticamente si el navegador lo permite, o muestra tarjeta de 1 toque / alertas en vivo iOS
@@ -3211,17 +3205,17 @@ export default function RockolaPage() {
         </div>
       )}
 
-      {/* Guía visual iPhone: Compartir -> Agregar a pantalla de inicio para Push/vibración con pantalla cerrada */}
+      {/* Guía visual iPhone: el botón Compartir propio del navegador (no el de apps sociales) */}
       {iosInstallModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
           <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/75 rounded-2xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-bold">
-                  📲 Activar alertas en iPhone
+                  📲 Activar alertas con pantalla cerrada
                 </p>
                 <h2 className="font-headline-sm text-lg text-[#ffdea5] mt-1">
-                  Recibe vibración con el celular cerrado
+                  Cómo agregar a tu pantalla en iPhone
                 </h2>
               </div>
               <button
@@ -3234,49 +3228,84 @@ export default function RockolaPage() {
               </button>
             </div>
 
-            <div className="bg-[#121414] border border-[#444748]/70 rounded-xl p-3.5 space-y-2.5 text-xs text-[#e3e2e2]">
-              <p className="leading-relaxed">
-                Por seguridad de Apple, Safari solo permite avisos y vibración con el celular bloqueado si agregas esta página en 3 toques:
+            <div className="bg-[#121414] border border-[#444748]/70 rounded-xl p-3.5 space-y-3 text-xs text-[#e3e2e2]">
+              <p className="text-[11px] text-[#c4c7c7] leading-relaxed">
+                Apple solo muestra <strong className="text-[#ffdea5]">&quot;Agregar a pantalla de inicio&quot;</strong> desde el ícono propio del navegador (no desde botones dentro de la página).
               </p>
-              <ol className="space-y-1.5 text-[#c4c7c7]">
-                <li>
-                  <strong className="text-[#ffdea5]">1.</strong> Pulsa el ícono{' '}
-                  <strong className="text-white">Compartir (⬆️)</strong> en la barra inferior de Safari (o usa el botón de abajo).
-                </li>
-                <li>
-                  <strong className="text-[#ffdea5]">2.</strong> Desliza y toca{' '}
-                  <strong className="text-white">&quot;Agregar a pantalla de inicio&quot;</strong> →{' '}
-                  <strong className="text-white">&quot;Agregar&quot;</strong>.
-                </li>
-                <li>
-                  <strong className="text-[#ffdea5]">3.</strong> Abre el nuevo ícono en tu pantalla y acepta{' '}
-                  <strong className="text-white">Permitir alertas</strong>.
-                </li>
-              </ol>
+
+              {pushState.iosBrowser === 'in_app' ? (
+                <ol className="space-y-2 text-[#c4c7c7]">
+                  <li>
+                    <strong className="text-[#ffdea5]">1.</strong> Estás dentro de un navegador interno (WhatsApp/Instagram). Copia este enlace y ábrelo en <strong className="text-white">Safari</strong>.
+                  </li>
+                  <li>
+                    <strong className="text-[#ffdea5]">2.</strong> En Safari toca el ícono <strong className="text-white">Compartir</strong> abajo y elige <strong className="text-white">&quot;Agregar a pantalla de inicio&quot;</strong>.
+                  </li>
+                </ol>
+              ) : (
+                <ol className="space-y-2.5 text-[#c4c7c7]">
+                  <li className="flex items-start gap-2.5">
+                    <span className="shrink-0 w-6 h-6 rounded-lg bg-[#2a2210] border border-[#e9c176]/60 inline-flex items-center justify-center text-[#ffdea5]">
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                        <polyline points="16 6 12 2 8 6" />
+                        <line x1="12" y1="2" x2="12" y2="15" />
+                      </svg>
+                    </span>
+                    <span>
+                      <strong className="text-[#ffdea5]">1.</strong>{' '}
+                      {pushState.iosBrowser === 'chrome'
+                        ? 'Toca este ícono Compartir arriba a la derecha (junto a la barra de dirección de Chrome).'
+                        : 'Toca este ícono Compartir en la barra inferior de Safari (abajo en el centro de tu pantalla).'}
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="shrink-0 w-6 h-6 rounded-lg bg-[#2a2210] border border-[#e9c176]/60 inline-flex items-center justify-center text-[#ffdea5] font-bold">
+                      +
+                    </span>
+                    <span>
+                      <strong className="text-[#ffdea5]">2.</strong> Desliza el menú hacia abajo y selecciona{' '}
+                      <strong className="text-white">&quot;Agregar a pantalla de inicio&quot;</strong> →{' '}
+                      <strong className="text-white">&quot;Agregar&quot;</strong>.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="shrink-0 w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-400/50 inline-flex items-center justify-center text-xs">
+                      🔔
+                    </span>
+                    <span>
+                      <strong className="text-[#ffdea5]">3.</strong> Abre el nuevo ícono en tu pantalla y acepta{' '}
+                      <strong className="text-white">Permitir alertas</strong>.
+                    </span>
+                  </li>
+                </ol>
+              )}
             </div>
 
             <div className="space-y-2">
-              {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+              {pushState.iosBrowser === 'in_app' && (
                 <button
                   type="button"
-                  onClick={handleOpenIosShareSheet}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] font-bold text-sm hover:bg-[#ffdea5] transition"
+                  onClick={handleCopyMesaLink}
+                  className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#e9c176] text-[#261900] font-bold text-xs sm:text-sm hover:bg-[#ffdea5] transition"
                 >
-                  ⬆️ Abrir menú Compartir ahora
+                  {copiedMesaLink ? '✓ Enlace copiado — pégalo en Safari' : '📋 Copiar enlace para abrir en Safari'}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setIosInstallModalOpen(false)}
-                className="w-full min-h-[40px] px-4 py-2 rounded-xl border border-[#444748] text-xs font-medium text-[#c4c7c7] hover:text-white transition"
+                className="w-full min-h-[42px] px-4 py-2 rounded-xl border border-[#e9c176]/50 bg-[#2a2210]/70 text-xs sm:text-sm font-semibold text-[#ffdea5] hover:bg-[#604403] transition"
               >
-                Seguir usando alertas en vivo en Safari
+                Entendido · Seguir con alertas en vivo aquí
               </button>
             </div>
 
-            <div className="sm:hidden text-center text-[11px] text-[#ffdea5]/90 pt-1 animate-bounce">
-              ↓ Toca Compartir (⬆️) en la barra inferior de Safari ↓
-            </div>
+            {pushState.iosBrowser === 'safari' && (
+              <div className="sm:hidden text-center text-[11px] text-[#ffdea5] pt-1 animate-bounce">
+                ↓ Pulsa el ícono Compartir abajo en Safari ↓
+              </div>
+            )}
           </div>
         </div>
       )}

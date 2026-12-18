@@ -21,6 +21,7 @@ export function getPushSupportState() {
       isIos: false,
       isStandalone: false,
       isIosSafariNotStandalone: false,
+      iosBrowser: 'safari',
       mode: 'in_app',
     };
   }
@@ -33,12 +34,21 @@ export function getPushSupportState() {
   const isStandalone =
     window.matchMedia?.('(display-mode: standalone)')?.matches ||
     window.navigator.standalone === true;
+  let iosBrowser = 'safari';
+  if (isIos) {
+    if (/CriOS/i.test(ua)) {
+      iosBrowser = 'chrome';
+    } else if (/FBAN|FBAV|Instagram|WhatsApp|Snapchat|Line/i.test(ua)) {
+      iosBrowser = 'in_app';
+    }
+  }
   return {
     supported: hasPush,
     permission: 'Notification' in window ? Notification.permission : 'unsupported',
     isIos,
     isStandalone,
     isIosSafariNotStandalone: isIos && !isStandalone,
+    iosBrowser,
     mode: hasPush ? 'push' : 'in_app',
   };
 }
