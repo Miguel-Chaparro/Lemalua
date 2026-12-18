@@ -48,7 +48,10 @@ export default function ChristmasOverlay({ active = CHRISTMAS_SEASON_ACTIVE }) {
       className="fixed inset-0 pointer-events-none z-[60] overflow-hidden select-none"
     >
       {/* Guirnalda superior de bombillos navideños */}
-      <div className="relative w-full border-t border-[#e9c176]/35 flex justify-around items-start px-1 sm:px-3">
+      <div
+        className="relative w-full border-t border-[#e9c176]/35 flex justify-around items-start px-1 sm:px-3"
+        style={{ marginTop: 'env(safe-area-inset-top, 0px)' }}
+      >
         {BULBS.map((b, idx) => (
           <div key={idx} className={`flex flex-col items-center ${b.drop}`}>
             <span className="w-[1px] h-2 bg-[#e9c176]/45" />

@@ -7,13 +7,37 @@
   body {
     max-width: 100%;
     overflow-x: clip;
+    background-color: #121414;
   }
 
   body {
-    background-color: #121414;
     color: #e3e2e2;
     -webkit-font-smoothing: antialiased;
   }
+}
+
+.safe-area-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-area-header {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.safe-area-screen {
+  padding-top: max(1.5rem, calc(env(safe-area-inset-top, 0px) + 0.75rem));
+  padding-bottom: max(1.5rem, calc(env(safe-area-inset-bottom, 0px) + 0.75rem));
+}
+
+.safe-area-modal {
+  padding-top: max(0.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem));
+  padding-bottom: max(0.75rem, calc(env(safe-area-inset-bottom, 0px) + 0.5rem));
 }
 
 .material-symbols-outlined {

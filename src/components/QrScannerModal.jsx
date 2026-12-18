@@ -355,7 +355,7 @@ export default function QrScannerModal({ open, onClose, onDetected }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-end sm:items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-end sm:items-center justify-center p-3 sm:p-4 safe-area-modal">
       <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/75 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xl">
         <div className="flex items-start justify-between gap-2">
           <div>

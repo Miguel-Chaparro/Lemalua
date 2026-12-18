@@ -55,7 +55,10 @@ export default function CartDrawer({ isOpen, onClose }) {
       {/* Drawer Panel */}
       <div className="relative w-full max-w-md h-full bg-surface-container-low border-l border-outline-variant/30 flex flex-col z-10 shadow-2xl animate-[slideIn_0.3s_ease-out]">
         {/* Header */}
-        <div className="p-6 border-b border-outline-variant/20 flex items-center justify-between">
+        <div
+          className="p-6 border-b border-outline-variant/20 flex items-center justify-between"
+          style={{ paddingTop: 'calc(1.5rem + env(safe-area-inset-top, 0px))' }}
+        >
           <div>
             <h2 className="font-headline-md text-headline-sm text-on-surface uppercase tracking-wider">
               Su Bodega
@@ -170,7 +173,10 @@ export default function CartDrawer({ isOpen, onClose }) {
 
         {/* Footer */}
         {cart.length > 0 && (
-          <div className="p-6 border-t border-outline-variant/20 bg-surface-container-lowest/50 space-y-4">
+          <div
+            className="p-6 border-t border-outline-variant/20 bg-surface-container-lowest/50 space-y-4"
+            style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}
+          >
             <div className="flex justify-between items-center">
               <span className="font-label-md text-on-surface-variant uppercase tracking-widest">Subtotal</span>
               <span className="font-headline-sm text-secondary">{formatCOP(cartTotal)}</span>

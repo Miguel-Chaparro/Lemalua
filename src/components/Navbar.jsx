@@ -93,7 +93,7 @@ export default function Navbar({ onOpenCart, onOpenAuth }) {
 
   return (
     <>
-      <header className="fixed top-0 w-full bg-background/80 backdrop-blur-xl z-50 border-b border-outline-variant/30">
+      <header className="fixed top-0 w-full safe-area-header bg-background/80 backdrop-blur-xl z-50 border-b border-outline-variant/30">
         <GlobalRockolaGiftHeader />
         <nav className="flex justify-between items-center px-4 md:px-margin-desktop py-4 md:py-base max-w-container-max mx-auto">
 
@@ -238,9 +238,13 @@ export default function Navbar({ onOpenCart, onOpenAuth }) {
 
         {/* Menu content */}
         <div
-          className={`absolute inset-0 flex flex-col justify-between px-8 pt-28 pb-12 transition-transform duration-300 ${
+          className={`absolute inset-0 flex flex-col justify-between px-8 transition-transform duration-300 ${
             menuOpen ? 'translate-y-0' : '-translate-y-4'
           }`}
+          style={{
+            paddingTop: 'calc(7rem + env(safe-area-inset-top, 0px))',
+            paddingBottom: 'calc(3rem + env(safe-area-inset-bottom, 0px))',
+          }}
         >
           {/* Navigation links */}
           <nav className="space-y-1">

@@ -1355,7 +1355,7 @@ export default function RockolaPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#121414] text-[#e3e2e2] flex flex-col items-center justify-center px-6">
+      <div className="min-h-screen safe-area-screen bg-[#121414] text-[#e3e2e2] flex flex-col items-center justify-center px-6">
         <div className="w-12 h-12 rounded-full border-2 border-[#e9c176]/30 border-t-[#e9c176] animate-spin mb-4" />
         <p className="font-headline-sm text-xl text-[#e9c176]">Conectando con tu mesa...</p>
       </div>
@@ -1364,7 +1364,7 @@ export default function RockolaPage() {
 
   if (blockedInfo) {
     return (
-      <div className="min-h-screen bg-[#121414] text-[#e3e2e2] flex items-center justify-center px-4 py-10">
+      <div className="min-h-screen safe-area-screen sm:py-10 bg-[#121414] text-[#e3e2e2] flex items-center justify-center px-4">
         <div className="max-w-md w-full bg-[#1a1c1c] border border-[#e9c176]/30 rounded-2xl p-6 sm:p-7 text-center shadow-2xl">
           <img
             src="/lemalua.jpg"
@@ -1476,7 +1476,7 @@ export default function RockolaPage() {
   return (
     <div className="min-h-screen w-full max-w-full bg-[#121414] text-[#e3e2e2] pb-28 sm:pb-16 overflow-x-clip">
       {/* Cabecera compacta optimizada para móvil */}
-      <header className="sticky top-0 z-30 w-full bg-[#121414]/95 backdrop-blur border-b border-[#444748]/60">
+      <header className="sticky top-0 z-30 w-full safe-area-header bg-[#121414]/95 backdrop-blur border-b border-[#444748]/60">
         {permitirObsequiosMesas && pendingReceivedGifts.length > 0 && (
           <GiftHeaderBanner
             pendingGifts={pendingReceivedGifts}
@@ -3074,7 +3074,7 @@ export default function RockolaPage() {
 
       {/* Modal de confirmación para cargar paquete a la cuenta */}
       {packageToConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4 safe-area-modal">
           <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/60 rounded-2xl p-5 space-y-4 shadow-2xl">
             <div>
               <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-semibold">
@@ -3134,7 +3134,7 @@ export default function RockolaPage() {
 
       {/* Modal de confirmación para priorizar canción en la cola */}
       {itemToPrioritize && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4 safe-area-modal">
           <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/60 rounded-2xl p-5 space-y-4 shadow-2xl">
             <div>
               <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-semibold">
@@ -3185,7 +3185,7 @@ export default function RockolaPage() {
 
       {/* Modal de confirmación para pasar a la siguiente canción (solo mesa dueña de la actual) */}
       {confirmSkipOpen && puedePasarSiguiente && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4 safe-area-modal">
           <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/60 rounded-2xl p-5 space-y-4 shadow-2xl">
             <div>
               <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-semibold">
@@ -3227,7 +3227,7 @@ export default function RockolaPage() {
 
       {/* Modal de obsequio recibido en tiempo real */}
       {incomingGiftModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4 safe-area-modal">
           <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/80 rounded-2xl p-5 space-y-4 shadow-2xl">
             <div>
               <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-bold">
@@ -3280,7 +3280,7 @@ export default function RockolaPage() {
 
       {/* Guía visual iPhone: el botón Compartir propio del navegador (no el de apps sociales) */}
       {iosInstallModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4 safe-area-modal">
           <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/75 rounded-2xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-2">
               <div>

@@ -98,7 +98,7 @@ export default function CartPage({ onClose }) {
       <div className="pointer-events-none fixed top-0 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-secondary/5 rounded-full blur-3xl" />
 
       {/* ─── Navbar ─── */}
-      <nav className="sticky top-0 w-full z-50 bg-background/80 backdrop-blur-xl border-b border-outline-variant/30">
+      <nav className="sticky top-0 w-full z-50 safe-area-header bg-background/80 backdrop-blur-xl border-b border-outline-variant/30">
         <div className="flex justify-between items-center px-5 md:px-margin-desktop py-base max-w-container-max mx-auto">
           <span className="font-display-lg text-display-lg-mobile md:text-display-lg text-on-surface uppercase tracking-widest select-none">
             Lemalua

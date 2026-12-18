@@ -63,7 +63,7 @@ export default function App() {
       <CartProvider>
         <ScrollToTop />
         <ChristmasOverlay />
-        <div className="min-h-screen bg-background text-on-surface font-body-md selection:bg-secondary selection:text-primary-container">
+        <div className="min-h-screen safe-area-top bg-background text-on-surface font-body-md selection:bg-secondary selection:text-primary-container">
 
         {/* Navbar global */}
         <Navbar
