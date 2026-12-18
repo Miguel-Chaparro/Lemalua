@@ -107,3 +107,63 @@ export function comprarPaqueteCreditos(token, paqueteId) {
     body: { paquete_id: paqueteId },
   });
 }
+
+export function getPushPublicKey(token) {
+  return rockolaFetch('/push/public-key', { token });
+}
+
+export function subscribePush(token, subscription) {
+  return rockolaFetch('/push/subscribe', {
+    token,
+    method: 'POST',
+    body: { subscription },
+  });
+}
+
+export function unsubscribePush(token, endpoint) {
+  return rockolaFetch('/push/unsubscribe', {
+    token,
+    method: 'DELETE',
+    body: { endpoint },
+  });
+}
+
+export function getCatalogoMesaQr(token, { q, categoriaId } = {}) {
+  const params = new URLSearchParams();
+  if (q && String(q).trim()) params.set('q', String(q).trim());
+  if (categoriaId) params.set('categoria_id', String(categoriaId));
+  const qs = params.toString();
+  return rockolaFetch(qs ? `/catalogo?${qs}` : '/catalogo', { token });
+}
+
+export function getInteraccionesMesa(token) {
+  return rockolaFetch('/mesas-interacciones', { token });
+}
+
+export function enviarObsequioMesa(token, { cuentaDestinoId, mensajeCodigo, items }) {
+  return rockolaFetch('/obsequios', {
+    token,
+    method: 'POST',
+    body: {
+      cuenta_destino_id: cuentaDestinoId,
+      mensaje_codigo: mensajeCodigo,
+      items,
+    },
+  });
+}
+
+export function responderObsequioMesa(token, obsequioId, respuestaCodigo) {
+  return rockolaFetch(`/obsequios/${encodeURIComponent(obsequioId)}/responder`, {
+    token,
+    method: 'POST',
+    body: { respuesta_codigo: respuestaCodigo },
+  });
+}
+
+export function crearPedidoMesaQr(token, { items, nota } = {}) {
+  return rockolaFetch('/pedidos', {
+    token,
+    method: 'POST',
+    body: { items, nota },
+  });
+}

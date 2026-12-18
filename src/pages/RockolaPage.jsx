@@ -7,8 +7,20 @@ import {
   priorizarCancionEnCola,
   siguienteCancionEnCola,
   comprarPaqueteCreditos,
+  getCatalogoMesaQr,
+  getInteraccionesMesa,
+  enviarObsequioMesa,
+  responderObsequioMesa,
+  crearPedidoMesaQr,
 } from '../utils/rockolaApi';
 import { createRockolaRealtimeClient } from '../utils/rockolaRealtime';
+import {
+  getPushSupportState,
+  getExistingPushSubscription,
+  registerAndSubscribePush,
+  unsubscribePushSession,
+  playClientChime,
+} from '../utils/rockolaPush';
 
 const DEFAULT_CREDIT_PACKAGES = [
   {
@@ -134,12 +146,49 @@ export default function RockolaPage() {
   const wsStatusRef = useRef('connecting');
   const realtimeClientRef = useRef(null);
   const [reactionStats, setReactionStats] = useState({ songId: null, counts: {}, total: 0 });
+  const [recentReactions, setRecentReactions] = useState([]);
   const [floatingParticles, setFloatingParticles] = useState([]);
   const [recentReactionToast, setRecentReactionToast] = useState(null);
   const [pulsingEmoji, setPulsingEmoji] = useState(null);
   const particleTimersRef = useRef([]);
   const toastTimerRef = useRef(null);
   const pulseTimerRef = useRef(null);
+  const activeSongIdRef = useRef(null);
+
+  // Web Push, pedidos QR y obsequios entre mesas
+  const [pushState, setPushState] = useState(() => ({
+    ...getPushSupportState(),
+    subscribed: false,
+    loading: false,
+  }));
+  const [liveAlertBanner, setLiveAlertBanner] = useState(null);
+  const liveAlertTimerRef = useRef(null);
+
+  const [catalogoMesa, setCatalogoMesa] = useState({ categorias: [], productos: [] });
+  const [loadingCatalogo, setLoadingCatalogo] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCatId, setCatalogCatId] = useState('');
+
+  // Tab Pedir a mi mesa
+  const [orderCart, setOrderCart] = useState({});
+  const [orderNota, setOrderNota] = useState('');
+  const [sendingOrder, setSendingOrder] = useState(false);
+
+  // Tab Obsequiar a otra mesa
+  const [interacciones, setInteracciones] = useState({
+    mesas_activas: [],
+    obsequios_recibidos: [],
+    obsequios_enviados: [],
+    mensajes_envio: [],
+    mensajes_respuesta: [],
+  });
+  const [loadingInteracciones, setLoadingInteracciones] = useState(false);
+  const [giftDestCuentaId, setGiftDestCuentaId] = useState('');
+  const [giftMensajeCodigo, setGiftMensajeCodigo] = useState('salud');
+  const [giftCart, setGiftCart] = useState({});
+  const [sendingGift, setSendingGift] = useState(false);
+  const [replyingGiftId, setReplyingGiftId] = useState(null);
+  const [incomingGiftModal, setIncomingGiftModal] = useState(null);
 
   const syncSkipDeadlineFromCola = useCallback((cola) => {
     const song = cola?.sonando_ahora;
@@ -184,6 +233,10 @@ export default function RockolaPage() {
 
   const syncReactionStatsFromCola = useCallback((cola) => {
     const activeSongId = cola?.sonando_ahora?.id ? String(cola.sonando_ahora.id) : null;
+    if (activeSongId !== activeSongIdRef.current) {
+      activeSongIdRef.current = activeSongId;
+      setRecentReactions([]);
+    }
     if (!activeSongId) {
       setReactionStats({ songId: null, counts: {}, total: 0 });
       return;
@@ -204,13 +257,26 @@ export default function RockolaPage() {
     });
   }, []);
 
-  const spawnStreamParticles = useCallback((emoji, { count = 2 } = {}) => {
+  const showLiveAlert = useCallback((alertPayload) => {
+    if (!alertPayload) return;
+    setLiveAlertBanner({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      ...alertPayload,
+    });
+    if (liveAlertTimerRef.current) clearTimeout(liveAlertTimerRef.current);
+    liveAlertTimerRef.current = setTimeout(() => {
+      setLiveAlertBanner(null);
+    }, 6500);
+  }, []);
+
+  const spawnStreamParticles = useCallback((emoji, { count = 2, mesa = null } = {}) => {
     const batch = Array.from({ length: count }).map((_, idx) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${idx}`;
       const durationMs = 1750 + Math.round(Math.random() * 750);
       return {
         id,
         emoji,
+        mesa: idx === 0 && mesa ? mesa : null,
         leftPct: Math.round(12 + Math.random() * 72),
         driftX: Math.round((Math.random() - 0.5) * 34),
         swayX: Math.round((Math.random() - 0.5) * 42),
@@ -232,11 +298,22 @@ export default function RockolaPage() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    getExistingPushSubscription().then((sub) => {
+      if (!active) return;
+      setPushState((prev) => ({
+        ...prev,
+        ...getPushSupportState(),
+        subscribed: Boolean(sub),
+      }));
+    });
     return () => {
+      active = false;
       particleTimersRef.current.forEach((t) => clearTimeout(t));
       particleTimersRef.current = [];
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+      if (liveAlertTimerRef.current) clearTimeout(liveAlertTimerRef.current);
     };
   }, []);
 
@@ -344,8 +421,20 @@ export default function RockolaPage() {
           counts: evt.counts || prev.counts,
           total: evt.total !== undefined ? Number(evt.total) || 0 : prev.total,
         }));
+        const mesaLabel = evt.es_mi_mesa ? 'Tu mesa' : (evt.referencia_mesa || 'Otra mesa');
+        setRecentReactions((prev) =>
+          [
+            {
+              id: evt.id || `${Date.now()}`,
+              emoji: evt.emoji,
+              mesa: mesaLabel,
+              es_mi_mesa: Boolean(evt.es_mi_mesa),
+            },
+            ...prev,
+          ].slice(0, 6)
+        );
         if (!evt.es_mi_mesa) {
-          spawnStreamParticles(evt.emoji, { count: 2 });
+          spawnStreamParticles(evt.emoji, { count: 2, mesa: evt.referencia_mesa || 'Otra mesa' });
           if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
           setRecentReactionToast({
             id: evt.id || `${Date.now()}`,
@@ -353,8 +442,53 @@ export default function RockolaPage() {
           });
           toastTimerRef.current = setTimeout(() => {
             setRecentReactionToast(null);
-          }, 2150);
+          }, 2400);
         }
+      },
+      onReactionNotice: (notice) => {
+        if (!notice?.emoji) return;
+        playClientChime('reaction');
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(70);
+        }
+        showLiveAlert({
+          kind: 'reaction',
+          title: `${notice.emoji} ¡A ${notice.referencia_mesa || 'otra mesa'} le gustó tu canción!`,
+          text: `"${notice.song_titulo || 'Tu canción'}" recibió ${notice.emoji}`,
+        });
+      },
+      onGiftReceived: (gift) => {
+        if (!gift?.id) return;
+        playClientChime('gift');
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate([120, 60, 120]);
+        }
+        setInteracciones((prev) => ({
+          ...prev,
+          obsequios_recibidos: [
+            gift,
+            ...(prev.obsequios_recibidos || []).filter((g) => Number(g.id) !== Number(gift.id)),
+          ],
+        }));
+        setIncomingGiftModal(gift);
+      },
+      onGiftReplyReceived: (gift) => {
+        if (!gift?.id) return;
+        playClientChime('reply');
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate([90, 50, 90]);
+        }
+        setInteracciones((prev) => ({
+          ...prev,
+          obsequios_enviados: (prev.obsequios_enviados || []).map((g) =>
+            Number(g.id) === Number(gift.id) ? gift : g
+          ),
+        }));
+        showLiveAlert({
+          kind: 'reply',
+          title: `🥂 ${gift.referencia_destino || 'La mesa'} respondió a tu obsequio`,
+          text: gift.respuesta_texto || '¡Muchas gracias!',
+        });
       },
       onCuentaUpdated: (cuentaData) => {
         if (cuentaData?.cuenta || cuentaData?.creditos) {
@@ -402,7 +536,7 @@ export default function RockolaPage() {
       client.close();
       realtimeClientRef.current = null;
     };
-  }, [qrToken, refreshAll, handleBlockedError, syncReactionStatsFromCola, syncSkipDeadlineFromCola, spawnStreamParticles]);
+  }, [qrToken, refreshAll, handleBlockedError, syncReactionStatsFromCola, syncSkipDeadlineFromCola, spawnStreamParticles, showLiveAlert]);
 
   // Polling de respaldo SOLO si el WebSocket cayó en fallback y la pestaña está visible
   useEffect(() => {
@@ -543,6 +677,201 @@ export default function RockolaPage() {
     });
   };
 
+  const loadCatalogoMesaData = useCallback(async () => {
+    if (!qrToken || loadingCatalogo) return;
+    setLoadingCatalogo(true);
+    try {
+      const data = await getCatalogoMesaQr(qrToken);
+      setCatalogoMesa({
+        categorias: Array.isArray(data?.categorias) ? data.categorias : [],
+        productos: Array.isArray(data?.productos) ? data.productos : [],
+      });
+    } catch (err) {
+      if (!handleBlockedError(err)) {
+        setFeedback({ type: 'err', text: err.message || 'No se pudo cargar la carta.' });
+      }
+    } finally {
+      setLoadingCatalogo(false);
+    }
+  }, [qrToken, loadingCatalogo, handleBlockedError]);
+
+  const loadInteraccionesData = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!qrToken) return;
+      if (!silent) setLoadingInteracciones(true);
+      try {
+        const data = await getInteraccionesMesa(qrToken);
+        setInteracciones({
+          mesas_activas: Array.isArray(data?.mesas_activas) ? data.mesas_activas : [],
+          obsequios_recibidos: Array.isArray(data?.obsequios_recibidos) ? data.obsequios_recibidos : [],
+          obsequios_enviados: Array.isArray(data?.obsequios_enviados) ? data.obsequios_enviados : [],
+          mensajes_envio: Array.isArray(data?.mensajes_envio) ? data.mensajes_envio : [],
+          mensajes_respuesta: Array.isArray(data?.mensajes_respuesta) ? data.mensajes_respuesta : [],
+        });
+        if (data?.mensajes_envio?.length && !giftMensajeCodigo) {
+          setGiftMensajeCodigo(data.mensajes_envio[0].codigo);
+        }
+      } catch (err) {
+        if (!silent && !handleBlockedError(err)) {
+          setFeedback({ type: 'err', text: err.message || 'Error consultando mesas activas.' });
+        }
+      } finally {
+        if (!silent) setLoadingInteracciones(false);
+      }
+    },
+    [qrToken, giftMensajeCodigo, handleBlockedError]
+  );
+
+  const handleTogglePushNotifications = async () => {
+    if (!qrToken || pushState.loading) return;
+    setPushState((prev) => ({ ...prev, loading: true }));
+    setFeedback(null);
+    try {
+      if (pushState.subscribed) {
+        await unsubscribePushSession(qrToken);
+        setPushState((prev) => ({ ...prev, subscribed: false, loading: false }));
+        setFeedback({ type: 'ok', text: 'Notificaciones Push desactivadas en este celular.' });
+      } else {
+        await registerAndSubscribePush(qrToken);
+        setPushState((prev) => ({
+          ...prev,
+          ...getPushSupportState(),
+          subscribed: true,
+          loading: false,
+        }));
+        playClientChime('reply');
+        setFeedback({
+          type: 'ok',
+          text: '🔔 ¡Notificaciones activadas! Recibirás avisos de obsequios, respuestas y reacciones.',
+        });
+      }
+    } catch (err) {
+      setPushState((prev) => ({
+        ...prev,
+        ...getPushSupportState(),
+        loading: false,
+      }));
+      setFeedback({
+        type: 'err',
+        text: err.message || 'No se pudieron configurar las notificaciones Push.',
+      });
+    }
+  };
+
+  const handleConfirmarPedidoQr = async () => {
+    const items = Object.entries(orderCart)
+      .filter(([, qty]) => Number(qty) > 0)
+      .map(([pid, qty]) => ({ producto_id: Number(pid), cantidad: Number(qty) }));
+    if (items.length === 0 || sendingOrder) return;
+    setSendingOrder(true);
+    setFeedback(null);
+    try {
+      const res = await crearPedidoMesaQr(qrToken, { items, nota: orderNota.trim() || undefined });
+      setOrderCart({});
+      setOrderNota('');
+      setSesion((prev) =>
+        prev
+          ? {
+              ...prev,
+              creditos: { ...prev.creditos, disponibles: res.creditos_disponibles },
+              cuenta: {
+                ...prev.cuenta,
+                total_acumulado:
+                  res.total_acumulado !== undefined ? res.total_acumulado : prev.cuenta?.total_acumulado,
+              },
+            }
+          : prev
+      );
+      playClientChime('reply');
+      setFeedback({
+        type: 'ok',
+        text: `🛎️ ¡Pedido enviado a barra (${res.resumen})! Se cargó ${formatCOP(res.total)} a tu mesa.`,
+      });
+    } catch (err) {
+      if (!handleBlockedError(err)) {
+        setFeedback({ type: 'err', text: err.message || 'No se pudo enviar tu pedido.' });
+      }
+    } finally {
+      setSendingOrder(false);
+    }
+  };
+
+  const handleEnviarObsequio = async () => {
+    const items = Object.entries(giftCart)
+      .filter(([, qty]) => Number(qty) > 0)
+      .map(([pid, qty]) => ({ producto_id: Number(pid), cantidad: Number(qty) }));
+    if (!giftDestCuentaId || items.length === 0 || sendingGift) return;
+    setSendingGift(true);
+    setFeedback(null);
+    try {
+      const res = await enviarObsequioMesa(qrToken, {
+        cuentaDestinoId: Number(giftDestCuentaId),
+        mensajeCodigo: giftMensajeCodigo,
+        items,
+      });
+      setGiftCart({});
+      setSesion((prev) =>
+        prev
+          ? {
+              ...prev,
+              creditos: { ...prev.creditos, disponibles: res.creditos_disponibles },
+              cuenta: {
+                ...prev.cuenta,
+                total_acumulado:
+                  res.total_acumulado !== undefined ? res.total_acumulado : prev.cuenta?.total_acumulado,
+              },
+            }
+          : prev
+      );
+      if (res?.obsequio) {
+        setInteracciones((prev) => ({
+          ...prev,
+          obsequios_enviados: [res.obsequio, ...(prev.obsequios_enviados || [])],
+        }));
+      }
+      playClientChime('gift');
+      setFeedback({
+        type: 'ok',
+        text: `🎁 ¡Obsequio enviado a ${res?.obsequio?.referencia_destino || 'la mesa'}! Ya notificamos al mesero y a su mesa.`,
+      });
+    } catch (err) {
+      if (!handleBlockedError(err)) {
+        setFeedback({ type: 'err', text: err.message || 'No se pudo enviar el obsequio.' });
+      }
+    } finally {
+      setSendingGift(false);
+    }
+  };
+
+  const handleResponderObsequio = async (obsequioId, respuestaCodigo) => {
+    if (!obsequioId || !respuestaCodigo || replyingGiftId) return;
+    setReplyingGiftId(obsequioId);
+    setFeedback(null);
+    try {
+      const res = await responderObsequioMesa(qrToken, obsequioId, respuestaCodigo);
+      const updated = res?.obsequio;
+      if (updated) {
+        setInteracciones((prev) => ({
+          ...prev,
+          obsequios_recibidos: (prev.obsequios_recibidos || []).map((g) =>
+            Number(g.id) === Number(updated.id) ? updated : g
+          ),
+        }));
+      }
+      setIncomingGiftModal(null);
+      setFeedback({
+        type: 'ok',
+        text: `🥂 Respuesta enviada a ${updated?.referencia_origen || 'la mesa'}.`,
+      });
+    } catch (err) {
+      if (!handleBlockedError(err)) {
+        setFeedback({ type: 'err', text: err.message || 'No se pudo enviar la respuesta cordial.' });
+      }
+    } finally {
+      setReplyingGiftId(null);
+    }
+  };
+
   const handleConfirmarSiguiente = async () => {
     if (skippingSong) return;
     setSkippingSong(true);
@@ -666,6 +995,19 @@ export default function RockolaPage() {
     sesion?.cuenta?.total_acumulado !== null &&
     sesion?.cuenta?.total_acumulado !== undefined;
   const permitirCompraCreditos = sesion?.reglas?.permitir_compra_creditos !== false;
+  const permitirObsequiosMesas = sesion?.reglas?.permitir_obsequios_mesas !== false;
+  const permitirPedidosQr = sesion?.reglas?.permitir_pedidos_qr !== false;
+  const mensajesEnvio =
+    interacciones.mensajes_envio?.length > 0
+      ? interacciones.mensajes_envio
+      : sesion?.mensajes_obsequio || [];
+  const mensajesRespuesta =
+    interacciones.mensajes_respuesta?.length > 0
+      ? interacciones.mensajes_respuesta
+      : sesion?.mensajes_respuesta || [];
+  const obsequiosSinResponder = (interacciones.obsequios_recibidos || []).filter(
+    (g) => !g.respuesta_codigo
+  ).length;
   const paquetesCreditos = permitirCompraCreditos
     ? Array.isArray(sesion?.paquetes_creditos) && sesion.paquetes_creditos.length > 0
       ? sesion.paquetes_creditos
@@ -681,7 +1023,30 @@ export default function RockolaPage() {
       setActiveTab('buscar');
       setPackageToConfirm(null);
     }
-  }, [permitirCompraCreditos, activeTab]);
+    if (!permitirObsequiosMesas && activeTab === 'obsequios') {
+      setActiveTab('buscar');
+    }
+    if (!permitirPedidosQr && activeTab === 'carta') {
+      setActiveTab('buscar');
+    }
+  }, [permitirCompraCreditos, permitirObsequiosMesas, permitirPedidosQr, activeTab]);
+
+  useEffect(() => {
+    if (!qrToken || !sesion) return;
+    if (permitirObsequiosMesas) {
+      loadInteraccionesData({ silent: true });
+    }
+  }, [qrToken, Boolean(sesion), permitirObsequiosMesas]);
+
+  useEffect(() => {
+    if (!qrToken || !sesion) return;
+    if ((activeTab === 'carta' || activeTab === 'obsequios') && catalogoMesa.productos.length === 0) {
+      loadCatalogoMesaData();
+    }
+    if (activeTab === 'obsequios') {
+      loadInteraccionesData({ silent: true });
+    }
+  }, [activeTab, qrToken, Boolean(sesion), catalogoMesa.productos.length]);
 
   if (loading) {
     return (
@@ -848,7 +1213,25 @@ export default function RockolaPage() {
             </strong>{' '}
             · Máx {maxMin} min
           </span>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              disabled={pushState.loading}
+              onClick={handleTogglePushNotifications}
+              title={
+                pushState.subscribed
+                  ? 'Notificaciones Push activas (toca para desactivar)'
+                  : 'Activar notificaciones Push de obsequios, respuestas y reacciones'
+              }
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold transition ${
+                pushState.subscribed
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-[#2a2210] border-[#e9c176]/50 text-[#ffdea5] hover:bg-[#604403]/70'
+              }`}
+            >
+              <span aria-hidden="true">🔔</span>
+              <span>{pushState.loading ? '...' : pushState.subscribed ? 'Alertas ON' : 'Activar alertas'}</span>
+            </button>
             <Link to={cartaMesaUrl} className="sm:hidden text-[#c4c7c7] hover:text-[#e9c176]">
               Carta
             </Link>
@@ -863,28 +1246,33 @@ export default function RockolaPage() {
         </div>
 
         {/* Tabs táctiles cómodas en celular */}
-        <div
-          className={`max-w-3xl mx-auto px-2 sm:px-4 grid ${
-            permitirCompraCreditos ? 'grid-cols-4' : 'grid-cols-3'
-          } border-t border-[#444748]/40`}
-        >
+        <div className="max-w-3xl mx-auto px-2 sm:px-4 flex overflow-x-auto border-t border-[#444748]/40">
           {[
             { id: 'buscar', label: 'Buscar' },
             { id: 'cola', label: `Cola (${totalColaActiva})` },
             { id: 'mias', label: `Pedidos (${(colaData.mis_canciones || []).length})` },
+            ...(permitirPedidosQr ? [{ id: 'carta', label: '🍽️ Pedir' }] : []),
+            ...(permitirObsequiosMesas
+              ? [{ id: 'obsequios', label: '🎁 Obsequiar', badge: obsequiosSinResponder }]
+              : []),
             ...(permitirCompraCreditos ? [{ id: 'creditos', label: 'Créditos' }] : []),
           ].map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`min-h-[44px] py-2.5 px-1 text-xs sm:text-sm font-medium border-b-2 transition text-center truncate ${
+              className={`relative shrink-0 flex-1 min-w-[74px] min-h-[44px] py-2.5 px-2 text-xs sm:text-sm font-medium border-b-2 transition text-center whitespace-nowrap ${
                 activeTab === t.id
                   ? 'border-[#e9c176] text-[#e9c176]'
                   : 'border-transparent text-[#c4c7c7] hover:text-[#e3e2e2]'
               }`}
             >
-              {t.label}
+              <span>{t.label}</span>
+              {t.badge > 0 && (
+                <span className="ml-1 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                  {t.badge}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -1003,7 +1391,62 @@ export default function RockolaPage() {
                 </span>
               )}
             </div>
+
+            {recentReactions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-[#c4c7c7]">
+                <span className="text-[#8e9192]">Últimas:</span>
+                {recentReactions.map((r) => (
+                  <span
+                    key={r.id}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#121414]/85 border border-[#444748]/60 text-[11px]"
+                  >
+                    <span>{r.emoji}</span>
+                    <strong className={r.es_mi_mesa ? 'text-[#e9c176]' : 'text-[#e3e2e2]'}>
+                      {r.mesa}
+                    </strong>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
+        )}
+
+        {/* Notificación en vivo dirigida a tu mesa (reacción a tu canción o respuesta cordial) */}
+        {liveAlertBanner && (
+          <div className="w-full max-w-full rounded-2xl px-4 py-3 bg-gradient-to-r from-[#2e2412] to-[#1a1c1c] border border-[#e9c176]/70 shadow-lg flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-[#ffdea5]">{liveAlertBanner.title}</p>
+              <p className="text-xs text-[#e3e2e2]/90 mt-0.5">{liveAlertBanner.text}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLiveAlertBanner(null)}
+              className="text-xs text-[#c4c7c7] hover:text-white shrink-0"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {permitirObsequiosMesas && obsequiosSinResponder > 0 && activeTab !== 'obsequios' && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('obsequios')}
+            className="w-full text-left rounded-2xl px-4 py-3 bg-gradient-to-r from-rose-950/60 to-[#231f16] border border-[#e9c176]/70 flex items-center justify-between gap-3 hover:border-[#ffdea5] transition"
+          >
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-[#ffdea5]">
+                🎁 ¡Tienes {obsequiosSinResponder}{' '}
+                {obsequiosSinResponder === 1 ? 'obsequio recibido' : 'obsequios recibidos'} por agradecer!
+              </p>
+              <p className="text-[11px] text-[#c4c7c7]">
+                Toca aquí para ver quién te lo envió y responder con un saludo cordial.
+              </p>
+            </div>
+            <span className="shrink-0 px-3 py-1.5 rounded-xl bg-[#e9c176] text-[#261900] text-xs font-bold">
+              Responder
+            </span>
+          </button>
         )}
 
         {/* Alertas */}
@@ -1520,7 +1963,440 @@ export default function RockolaPage() {
           </section>
         )}
 
-        {/* TAB 4: PAQUETES DE CRÉDITOS CON CARGO A MESA */}
+        {/* TAB 4: PEDIR A MI MESA DESDE QR */}
+        {permitirPedidosQr && activeTab === 'carta' && (() => {
+          const orderSelectedEntries = Object.entries(orderCart).filter(([, q]) => Number(q) > 0);
+          const prodMap = new Map(catalogoMesa.productos.map((p) => [Number(p.id), p]));
+          const orderTotal = orderSelectedEntries.reduce(
+            (sum, [pid, qty]) => sum + (Number(prodMap.get(Number(pid))?.precio_mesa) || 0) * Number(qty),
+            0
+          );
+          const orderCount = orderSelectedEntries.reduce((sum, [, qty]) => sum + Number(qty), 0);
+          const filteredProducts = catalogoMesa.productos.filter((p) => {
+            if (catalogCatId && Number(p.categoria_id) !== Number(catalogCatId)) return false;
+            if (catalogSearch.trim()) {
+              const q = catalogSearch.trim().toLowerCase();
+              return (
+                String(p.nombre || '').toLowerCase().includes(q) ||
+                String(p.marca || '').toLowerCase().includes(q)
+              );
+            }
+            return true;
+          });
+          return (
+            <section className="space-y-3.5 w-full max-w-full overflow-x-clip">
+              <div className="bg-[#1a1c1c] border border-[#e9c176]/40 rounded-2xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-headline-sm text-base sm:text-lg text-[#ffdea5]">
+                      🍽️ Pedir a {sesion?.cuenta?.referencia_mesa || 'tu mesa'}
+                    </h2>
+                    <p className="text-[11px] text-[#c4c7c7]">
+                      Tu pedido llega directo a barra y meseros con alerta inmediata en caja.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadCatalogoMesaData}
+                    className="text-xs text-[#e9c176] font-medium hover:underline shrink-0"
+                  >
+                    Recargar
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  value={catalogSearch}
+                  onChange={(e) => setCatalogSearch(e.target.value)}
+                  placeholder="Buscar cerveza, licor, comida..."
+                  className="w-full bg-[#121414] border border-[#444748] focus:border-[#e9c176] rounded-xl px-3 py-2 text-[16px] sm:text-sm text-[#e3e2e2] placeholder-[#8e9192] outline-none"
+                />
+
+                {catalogoMesa.categorias.length > 0 && (
+                  <div className="flex gap-1.5 overflow-x-auto pb-1">
+                    <button
+                      type="button"
+                      onClick={() => setCatalogCatId('')}
+                      className={`shrink-0 px-3 py-1 rounded-full text-xs border transition ${
+                        !catalogCatId
+                          ? 'bg-[#e9c176] text-[#261900] border-[#e9c176] font-semibold'
+                          : 'bg-[#121414] text-[#c4c7c7] border-[#444748]'
+                      }`}
+                    >
+                      Todas
+                    </button>
+                    {catalogoMesa.categorias.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setCatalogCatId(String(c.id))}
+                        className={`shrink-0 px-3 py-1 rounded-full text-xs border transition ${
+                          String(catalogCatId) === String(c.id)
+                            ? 'bg-[#e9c176] text-[#261900] border-[#e9c176] font-semibold'
+                            : 'bg-[#121414] text-[#c4c7c7] border-[#444748]'
+                        }`}
+                      >
+                        {c.nombre}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {loadingCatalogo ? (
+                <div className="bg-[#1a1c1c] border border-[#444748]/60 rounded-2xl p-6 text-center text-sm text-[#c4c7c7]">
+                  Cargando productos de la carta...
+                </div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="bg-[#1a1c1c] border border-[#444748]/60 rounded-2xl p-6 text-center text-sm text-[#c4c7c7]">
+                  No hay productos que coincidan con tu búsqueda.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {filteredProducts.map((p) => {
+                    const qty = Number(orderCart[p.id]) || 0;
+                    return (
+                      <div
+                        key={p.id}
+                        className="bg-[#1a1c1c] border border-[#444748]/70 rounded-xl p-3 flex items-center gap-3"
+                      >
+                        {p.foto_url && (
+                          <img
+                            src={p.foto_url}
+                            alt={p.nombre}
+                            className="w-14 h-14 rounded-lg object-cover shrink-0 bg-[#121414]"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-[#e3e2e2] truncate">{p.nombre}</p>
+                          <p className="text-xs font-bold text-[#e9c176]">{formatCOP(p.precio_mesa)}</p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {qty > 0 && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOrderCart((prev) => ({
+                                    ...prev,
+                                    [p.id]: Math.max(0, (Number(prev[p.id]) || 0) - 1),
+                                  }))
+                                }
+                                className="w-8 h-8 rounded-lg bg-[#292a2a] text-[#e3e2e2] font-bold"
+                              >
+                                -
+                              </button>
+                              <span className="min-w-[20px] text-center text-sm font-bold text-[#ffdea5]">
+                                {qty}
+                              </span>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOrderCart((prev) => ({
+                                ...prev,
+                                [p.id]: Math.min(20, (Number(prev[p.id]) || 0) + 1),
+                              }))
+                            }
+                            className="w-8 h-8 rounded-lg bg-[#e9c176] text-[#261900] font-bold"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {orderCount > 0 && (
+                <div className="bg-[#231f16] border border-[#e9c176]/70 rounded-2xl p-4 space-y-3 shadow-xl">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-[#c4c7c7]">
+                      Resumen ({orderCount} {orderCount === 1 ? 'producto' : 'productos'})
+                    </span>
+                    <strong className="text-lg text-[#ffdea5]">{formatCOP(orderTotal)}</strong>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={orderNota}
+                    onChange={(e) => setOrderNota(e.target.value)}
+                    placeholder="Nota opcional para barra/mesero (ej. bien frías, sin hielo)"
+                    className="w-full bg-[#121414] border border-[#444748] rounded-xl px-3 py-2 text-[16px] sm:text-xs text-[#e3e2e2] placeholder-[#8e9192] outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={sendingOrder}
+                    onClick={handleConfirmarPedidoQr}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] font-bold text-sm hover:bg-[#ffdea5] disabled:opacity-50 transition"
+                  >
+                    {sendingOrder ? 'Enviando pedido...' : `Enviar pedido a mi mesa · ${formatCOP(orderTotal)}`}
+                  </button>
+                </div>
+              )}
+            </section>
+          );
+        })()}
+
+        {/* TAB 5: OBSEQUIOS E INTERACCIONES ENTRE MESAS */}
+        {permitirObsequiosMesas && activeTab === 'obsequios' && (() => {
+          const giftSelectedEntries = Object.entries(giftCart).filter(([, q]) => Number(q) > 0);
+          const prodMap = new Map(catalogoMesa.productos.map((p) => [Number(p.id), p]));
+          const giftTotal = giftSelectedEntries.reduce(
+            (sum, [pid, qty]) => sum + (Number(prodMap.get(Number(pid))?.precio_mesa) || 0) * Number(qty),
+            0
+          );
+          const giftCount = giftSelectedEntries.reduce((sum, [, qty]) => sum + Number(qty), 0);
+          const filteredGiftProducts = catalogoMesa.productos.filter((p) => {
+            if (!catalogSearch.trim()) return true;
+            return String(p.nombre || '').toLowerCase().includes(catalogSearch.trim().toLowerCase());
+          });
+          return (
+            <section className="space-y-4 w-full max-w-full overflow-x-clip">
+              {/* Obsequios recibidos */}
+              {interacciones.obsequios_recibidos.length > 0 && (
+                <div className="space-y-2.5">
+                  <h2 className="font-headline-sm text-base text-[#ffdea5]">
+                    🎁 Obsequios recibidos en tu mesa
+                  </h2>
+                  {interacciones.obsequios_recibidos.map((obs) => (
+                    <div
+                      key={obs.id}
+                      className="bg-gradient-to-r from-[#231f16] to-[#1a1c1c] border border-[#e9c176]/60 rounded-2xl p-4 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-[#e9c176]">
+                            De: {obs.referencia_origen}
+                          </p>
+                          <p className="text-sm font-semibold text-[#ffdea5] mt-0.5">
+                            {obs.resumen_productos}
+                          </p>
+                          <p className="text-xs text-[#e3e2e2] italic mt-1">
+                            &quot;{obs.mensaje_envio_texto}&quot;
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                          Cortesía
+                        </span>
+                      </div>
+
+                      {obs.respuesta_texto ? (
+                        <div className="rounded-xl bg-[#121414]/80 border border-[#444748]/60 px-3 py-2 text-xs text-emerald-300">
+                          ✓ Ya respondiste: &quot;{obs.respuesta_texto}&quot;
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5 pt-1 border-t border-[#e9c176]/20">
+                          <p className="text-[11px] text-[#c4c7c7] font-medium">
+                            Responde con un saludo cordial:
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {mensajesRespuesta.map((msg) => (
+                              <button
+                                key={msg.codigo}
+                                type="button"
+                                disabled={replyingGiftId === obs.id}
+                                onClick={() => handleResponderObsequio(obs.id, msg.codigo)}
+                                className="px-2.5 py-1.5 rounded-xl bg-[#2a2210] hover:bg-[#e9c176] hover:text-[#261900] border border-[#e9c176]/50 text-xs text-[#ffdea5] font-medium transition disabled:opacity-50"
+                              >
+                                {msg.texto}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Formulario enviar obsequio */}
+              <div className="bg-[#1a1c1c] border border-[#e9c176]/40 rounded-2xl p-4 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-headline-sm text-base sm:text-lg text-[#ffdea5]">
+                      🥂 Enviar un obsequio a otra mesa
+                    </h2>
+                    <p className="text-[11px] text-[#c4c7c7]">
+                      Se carga directo a tu cuenta y el mesero lo lleva a la mesa que elijas.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => loadInteraccionesData()}
+                    className="text-xs text-[#e9c176] font-medium hover:underline shrink-0"
+                  >
+                    Actualizar mesas
+                  </button>
+                </div>
+
+                {loadingInteracciones ? (
+                  <p className="text-xs text-[#c4c7c7]">Consultando mesas activas...</p>
+                ) : interacciones.mesas_activas.length === 0 ? (
+                  <div className="rounded-xl bg-[#121414] border border-[#444748]/60 p-3 text-xs text-[#c4c7c7]">
+                    No hay otras mesas abiertas en este momento.
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <p className="text-xs font-semibold text-[#e3e2e2] mb-1.5">
+                        1. ¿A qué mesa deseas obsequiar?
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {interacciones.mesas_activas.map((m) => {
+                          const selected = String(giftDestCuentaId) === String(m.id);
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setGiftDestCuentaId(String(m.id))}
+                              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                                selected
+                                  ? 'bg-[#e9c176] text-[#261900] border-[#e9c176]'
+                                  : 'bg-[#121414] text-[#e3e2e2] border-[#444748] hover:border-[#e9c176]/60'
+                              }`}
+                            >
+                              {m.referencia_mesa} {m.tiene_qr_activo ? '🔔' : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="text-xs font-semibold text-[#e3e2e2] mb-1.5">
+                        2. Elige qué producto obsequiar
+                      </p>
+                      <input
+                        type="text"
+                        value={catalogSearch}
+                        onChange={(e) => setCatalogSearch(e.target.value)}
+                        placeholder="Filtrar producto de la carta..."
+                        className="w-full mb-2 bg-[#121414] border border-[#444748] focus:border-[#e9c176] rounded-xl px-3 py-2 text-[16px] sm:text-xs text-[#e3e2e2] placeholder-[#8e9192] outline-none"
+                      />
+                      <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                        {filteredGiftProducts.slice(0, 40).map((p) => {
+                          const qty = Number(giftCart[p.id]) || 0;
+                          return (
+                            <div
+                              key={p.id}
+                              className="bg-[#121414] border border-[#444748]/70 rounded-xl p-2.5 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-[#e3e2e2] truncate">{p.nombre}</p>
+                                <p className="text-[11px] font-bold text-[#e9c176]">{formatCOP(p.precio_mesa)}</p>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {qty > 0 && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setGiftCart((prev) => ({
+                                          ...prev,
+                                          [p.id]: Math.max(0, (Number(prev[p.id]) || 0) - 1),
+                                        }))
+                                      }
+                                      className="w-7 h-7 rounded-lg bg-[#292a2a] text-[#e3e2e2] font-bold text-xs"
+                                    >
+                                      -
+                                    </button>
+                                    <span className="min-w-[18px] text-center text-xs font-bold text-[#ffdea5]">
+                                      {qty}
+                                    </span>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setGiftCart((prev) => ({
+                                      ...prev,
+                                      [p.id]: Math.min(20, (Number(prev[p.id]) || 0) + 1),
+                                    }))
+                                  }
+                                  className="w-7 h-7 rounded-lg bg-[#e9c176] text-[#261900] font-bold text-xs"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="text-xs font-semibold text-[#e3e2e2] mb-1.5">
+                        3. Elige un mensaje cordial
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {mensajesEnvio.map((msg) => (
+                          <button
+                            key={msg.codigo}
+                            type="button"
+                            onClick={() => setGiftMensajeCodigo(msg.codigo)}
+                            className={`px-2.5 py-1.5 rounded-xl border text-xs transition ${
+                              giftMensajeCodigo === msg.codigo
+                                ? 'bg-[#e9c176] text-[#261900] border-[#e9c176] font-semibold'
+                                : 'bg-[#121414] text-[#c4c7c7] border-[#444748]'
+                            }`}
+                          >
+                            {msg.texto}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={sendingGift || !giftDestCuentaId || giftCount === 0}
+                      onClick={handleEnviarObsequio}
+                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] font-bold text-sm hover:bg-[#ffdea5] disabled:opacity-50 transition"
+                    >
+                      {sendingGift
+                        ? 'Enviando obsequio...'
+                        : giftCount > 0 && giftDestCuentaId
+                          ? `Enviar obsequio (${formatCOP(giftTotal)} a tu mesa)`
+                          : 'Selecciona mesa y producto para obsequiar'}
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Obsequios enviados */}
+              {interacciones.obsequios_enviados.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs uppercase tracking-wider text-[#c4c7c7] font-semibold">
+                    Obsequios que has enviado
+                  </h3>
+                  {interacciones.obsequios_enviados.map((obs) => (
+                    <div
+                      key={obs.id}
+                      className="bg-[#1a1c1c] border border-[#444748]/70 rounded-xl p-3 space-y-1 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="text-[#ffdea5]">Para {obs.referencia_destino}</strong>
+                        <span className="text-[#e9c176] font-semibold">{formatCOP(obs.total)}</span>
+                      </div>
+                      <p className="text-[#e3e2e2]">{obs.resumen_productos}</p>
+                      {obs.respuesta_texto ? (
+                        <p className="text-emerald-300 font-medium pt-1">
+                          🥂 {obs.referencia_destino} respondió: &quot;{obs.respuesta_texto}&quot;
+                        </p>
+                      ) : (
+                        <p className="text-[#8e9192]">Enviado · esperando respuesta de su mesa</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })()}
+
+        {/* TAB 6: PAQUETES DE CRÉDITOS CON CARGO A MESA */}
         {permitirCompraCreditos && activeTab === 'creditos' && (
           <section className="space-y-4">
             <div className="bg-[#1a1c1c] border border-[#e9c176]/40 rounded-2xl p-4 space-y-3">
@@ -1786,11 +2662,64 @@ export default function RockolaPage() {
         </div>
       )}
 
+      {/* Modal de obsequio recibido en tiempo real */}
+      {incomingGiftModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md bg-[#1a1c1c] border border-[#e9c176]/80 rounded-2xl p-5 space-y-4 shadow-2xl">
+            <div>
+              <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-bold">
+                🎁 ¡Nuevo obsequio para tu mesa!
+              </p>
+              <h2 className="font-headline-sm text-xl text-[#ffdea5] mt-1">
+                De {incomingGiftModal.referencia_origen}
+              </h2>
+            </div>
+
+            <div className="bg-[#121414] border border-[#444748]/70 rounded-xl p-3.5 space-y-2 text-sm">
+              <p className="font-semibold text-[#e3e2e2]">{incomingGiftModal.resumen_productos}</p>
+              <p className="text-xs italic text-[#ffdea5]">
+                &quot;{incomingGiftModal.mensaje_envio_texto}&quot;
+              </p>
+              <p className="text-[11px] text-[#8e9192] pt-1 border-t border-[#444748]/40">
+                El mesero o barra ya fue notificado para llevarlo a tu mesa.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#c4c7c7]">
+                Envía un saludo cordial de regreso:
+              </p>
+              <div className="flex flex-col gap-1.5">
+                {mensajesRespuesta.map((msg) => (
+                  <button
+                    key={msg.codigo}
+                    type="button"
+                    disabled={replyingGiftId === incomingGiftModal.id}
+                    onClick={() => handleResponderObsequio(incomingGiftModal.id, msg.codigo)}
+                    className="w-full text-left px-3.5 py-2.5 rounded-xl bg-[#2a2210] hover:bg-[#e9c176] hover:text-[#261900] border border-[#e9c176]/60 text-xs sm:text-sm text-[#ffdea5] font-semibold transition disabled:opacity-50"
+                  >
+                    {msg.texto}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIncomingGiftModal(null)}
+              className="w-full min-h-[40px] px-4 py-2 rounded-xl border border-[#444748] text-xs font-medium text-[#c4c7c7] hover:text-white transition"
+            >
+              Responder después
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Overlay flotante de reacciones en vivo estilo stream */}
       {(floatingParticles.length > 0 || recentReactionToast) && (
         <div
           aria-hidden="true"
-          className="fixed right-2 sm:right-6 bottom-16 z-40 pointer-events-none w-32 sm:w-40 h-[55vh] overflow-visible select-none"
+          className="fixed right-2 sm:right-6 bottom-16 z-40 pointer-events-none w-36 sm:w-44 h-[55vh] overflow-visible select-none"
         >
           {floatingParticles.map((p) => (
             <span
@@ -1804,9 +2733,14 @@ export default function RockolaPage() {
                 '--rot': `${p.rot}deg`,
                 '--dur': `${p.durationMs}ms`,
               }}
-              className="absolute stream-emoji-particle drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
+              className="absolute stream-emoji-particle inline-flex flex-col items-center drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
             >
-              {p.emoji}
+              <span>{p.emoji}</span>
+              {p.mesa && (
+                <span className="mt-0.5 px-1.5 py-0.5 rounded-full bg-black/80 border border-[#e9c176]/50 text-[9px] font-bold text-[#ffdea5] whitespace-nowrap leading-none">
+                  {p.mesa}
+                </span>
+              )}
             </span>
           ))}
 

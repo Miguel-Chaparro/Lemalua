@@ -1,0 +1,21 @@
+{
+  "name": "Lemalua Rockola & Carta",
+  "short_name": "Lemalua",
+  "description": "Rockola musical, pedidos a tu mesa e interacciones en Lemalua.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121414",
+  "theme_color": "#121414",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/lemalua.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

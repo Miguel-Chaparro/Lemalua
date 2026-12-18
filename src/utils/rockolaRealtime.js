@@ -18,6 +18,9 @@ export function createRockolaRealtimeClient({
   onRevoked,
   onStatusChange,
   onReaction,
+  onReactionNotice,
+  onGiftReceived,
+  onGiftReplyReceived,
 }) {
   let ws = null;
   let status = 'connecting'; // 'connecting' | 'connected' | 'fallback' | 'closed'
@@ -159,6 +162,21 @@ export function createRockolaRealtimeClient({
 
       if (msg.type === 'reaction' && msg.data) {
         onReaction?.(msg.data);
+        return;
+      }
+
+      if (msg.type === 'reaction_notice' && msg.data) {
+        onReactionNotice?.(msg.data);
+        return;
+      }
+
+      if (msg.type === 'gift_received' && msg.data) {
+        onGiftReceived?.(msg.data);
+        return;
+      }
+
+      if (msg.type === 'gift_reply_received' && msg.data) {
+        onGiftReplyReceived?.(msg.data);
       }
     };
 
