@@ -53,14 +53,72 @@ export function getPushSupportState() {
   };
 }
 
+function uint8ArraysEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export async function getExistingPushSubscription() {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
   try {
-    const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+    const reg =
+      (await navigator.serviceWorker.getRegistration('/')) ||
+      (await navigator.serviceWorker.getRegistration());
     if (!reg?.pushManager) return null;
     return await reg.pushManager.getSubscription();
   } catch {
     return null;
+  }
+}
+
+async function ensureSwAndSubscribeWithServer(token) {
+  const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  await navigator.serviceWorker.ready;
+
+  const keyRes = await getPushPublicKey(token);
+  const publicKey = keyRes?.public_key;
+  if (!publicKey) {
+    throw new Error('No se recibió llave pública VAPID del servidor.');
+  }
+
+  const expectedKey = base64UrlToUint8Array(publicKey);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && sub.options?.applicationServerKey) {
+    const currentKey = new Uint8Array(sub.options.applicationServerKey);
+    if (!uint8ArraysEqual(currentKey, expectedKey)) {
+      try {
+        await sub.unsubscribe();
+      } catch {
+        // ignore
+      }
+      sub = null;
+    }
+  }
+
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: expectedKey,
+    });
+  }
+
+  const jsonSub = typeof sub.toJSON === 'function' ? sub.toJSON() : sub;
+  await subscribePush(token, jsonSub);
+  return { ...(jsonSub || {}), subscribed: true, fallbackInApp: false };
+}
+
+export async function syncExistingPushIfGranted(token) {
+  const state = getPushSupportState();
+  if (!state.supported || state.permission !== 'granted' || !token) {
+    return { subscribed: false, reason: state.permission };
+  }
+  try {
+    return await ensureSwAndSubscribeWithServer(token);
+  } catch {
+    return { subscribed: false, reason: 'sync_error' };
   }
 }
 
@@ -77,30 +135,18 @@ export async function registerAndSubscribePush(token) {
   if (permission === 'default') {
     permission = await Notification.requestPermission();
   }
+  if (permission === 'denied') {
+    throw new Error(
+      state.isIos
+        ? 'Permiso bloqueado en iPhone. Actívalo en Ajustes → Notificaciones → Lemalua y recarga.'
+        : 'Permiso de notificaciones bloqueado en este navegador. Habilítalo en el ícono del candado.'
+    );
+  }
   if (permission !== 'granted') {
-    throw new Error('Permiso de notificaciones denegado en este navegador.');
+    throw new Error('Debes aceptar el permiso de notificaciones para recibir alertas.');
   }
 
-  const reg = await navigator.serviceWorker.register('/sw.js');
-  await navigator.serviceWorker.ready;
-
-  const keyRes = await getPushPublicKey(token);
-  const publicKey = keyRes?.public_key;
-  if (!publicKey) {
-    throw new Error('No se recibió llave pública VAPID del servidor.');
-  }
-
-  let sub = await reg.pushManager.getSubscription();
-  if (!sub) {
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: base64UrlToUint8Array(publicKey),
-    });
-  }
-
-  const jsonSub = typeof sub.toJSON === 'function' ? sub.toJSON() : sub;
-  await subscribePush(token, jsonSub);
-  return { ...(jsonSub || {}), subscribed: true, fallbackInApp: false };
+  return ensureSwAndSubscribeWithServer(token);
 }
 
 export async function unsubscribePushSession(token) {

@@ -18,6 +18,7 @@ import { createRockolaRealtimeClient } from '../utils/rockolaRealtime';
 import {
   getPushSupportState,
   getExistingPushSubscription,
+  syncExistingPushIfGranted,
   registerAndSubscribePush,
   unsubscribePushSession,
   unlockClientAudio,
@@ -937,11 +938,6 @@ export default function RockolaPage() {
 
   const handleDismissPushPrompt = () => {
     setShowPushPromptCard(false);
-    try {
-      sessionStorage.setItem('rockola_push_prompt_dismissed', '1');
-    } catch {
-      // ignore
-    }
   };
 
   const handleCopyMesaLink = async () => {
@@ -956,7 +952,7 @@ export default function RockolaPage() {
     }
   };
 
-  // Al iniciar sesión QR, intenta pedir Push automáticamente si el navegador lo permite, o muestra tarjeta de 1 toque / alertas en vivo iOS
+  // Al iniciar o refrescar sesión QR: sincroniza si ya está concedido o muestra SIEMPRE el aviso táctil (sin perderse al refrescar)
   useEffect(() => {
     if (!qrToken || !sesion || pushAutoAttemptedRef.current) return undefined;
     pushAutoAttemptedRef.current = true;
@@ -964,53 +960,36 @@ export default function RockolaPage() {
 
     (async () => {
       const support = getPushSupportState();
-      const existing = await getExistingPushSubscription();
       if (!active) return;
 
-      if (existing && support.supported && support.permission === 'granted') {
-        setPushState((prev) => ({ ...prev, ...support, subscribed: true, loading: false }));
-        setShowPushPromptCard(false);
+      if (support.supported && support.permission === 'granted') {
+        const synced = await syncExistingPushIfGranted(qrToken);
+        if (!active) return;
+        if (synced?.subscribed) {
+          setPushState((prev) => ({
+            ...prev,
+            ...getPushSupportState(),
+            subscribed: true,
+            loading: false,
+          }));
+          setShowPushPromptCard(false);
+          return;
+        }
+        setPushState((prev) => ({ ...prev, ...support, subscribed: false, loading: false }));
+        setShowPushPromptCard(true);
         return;
       }
 
-      if (support.supported && support.permission === 'default') {
-        let autoWorked = false;
-        try {
-          const res = await registerAndSubscribePush(qrToken);
-          if (active && res?.subscribed) {
-            autoWorked = true;
-            setPushState((prev) => ({
-              ...prev,
-              ...getPushSupportState(),
-              subscribed: true,
-              loading: false,
-            }));
-            setShowPushPromptCard(false);
-          }
-        } catch {
-          // Algunos móviles (Android Chrome / iOS) exigen toque explícito del usuario para requestPermission()
-        }
-        if (active && !autoWorked) {
-          let dismissed = false;
-          try {
-            dismissed = sessionStorage.getItem('rockola_push_prompt_dismissed') === '1';
-          } catch {
-            dismissed = false;
-          }
-          if (!dismissed) setShowPushPromptCard(true);
-        }
+      if (support.supported) {
+        setPushState((prev) => ({ ...prev, ...support, subscribed: false, loading: false }));
+        setShowPushPromptCard(true);
         return;
       }
 
       if (support.isIosSafariNotStandalone) {
         setLiveAlertsEnabled(true);
-        let dismissed = false;
-        try {
-          dismissed = sessionStorage.getItem('rockola_push_prompt_dismissed') === '1';
-        } catch {
-          dismissed = false;
-        }
-        if (!dismissed) setShowPushPromptCard(true);
+        setPushState((prev) => ({ ...prev, ...support, subscribed: false, loading: false }));
+        setShowPushPromptCard(true);
       }
     })();
 
@@ -1646,33 +1625,67 @@ export default function RockolaPage() {
         {showPushPromptCard && !pushState.subscribed && (
           <div className="w-full max-w-full rounded-2xl p-3 sm:p-3.5 bg-[#1b1913] border border-[#e9c176]/60 shadow-lg space-y-2">
             {pushState.supported ? (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <p className="text-xs sm:text-sm font-bold text-[#ffdea5]">
-                    🔔 Activa las notificaciones de tu mesa
-                  </p>
-                  <p className="text-[11px] text-[#c4c7c7]">
-                    Entérate al instante cuando otra mesa te envíe un obsequio, responda o reaccione a tu canción.
-                  </p>
+              pushState.permission === 'denied' ? (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-amber-300">
+                      🔕 Permiso de notificaciones bloqueado
+                    </p>
+                    <p className="text-[11px] text-[#c4c7c7]">
+                      {pushState.isIos
+                        ? 'En iPhone ve a Ajustes → Notificaciones → Lemalua y activa "Permitir notificaciones", luego recarga esta vista.'
+                        : 'Activa las notificaciones para este sitio en el candado del navegador y vuelve a tocar Reintentar.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleDismissPushPrompt}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#444748] text-xs text-[#c4c7c7] hover:text-white transition"
+                    >
+                      Ocultar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pushState.loading}
+                      onClick={handleTogglePushNotifications}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#e9c176] text-[#261900] text-xs font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
+                    >
+                      Reintentar
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleDismissPushPrompt}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#444748] text-xs text-[#c4c7c7] hover:text-white transition"
-                  >
-                    Ahora no
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pushState.loading}
-                    onClick={handleTogglePushNotifications}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#e9c176] text-[#261900] text-xs font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
-                  >
-                    {pushState.loading ? 'Activando...' : 'Permitir alertas'}
-                  </button>
+              ) : (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-[#ffdea5]">
+                      🔔 Activa las notificaciones de tu mesa
+                    </p>
+                    <p className="text-[11px] text-[#c4c7c7]">
+                      {pushState.isIos && pushState.isStandalone
+                        ? 'Toca "Permitir alertas" para recibir vibración y avisos en tu iPhone incluso con pantalla bloqueada.'
+                        : 'Entérate al instante cuando otra mesa l@s invite, responda o reaccione a tu canción.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleDismissPushPrompt}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#444748] text-xs text-[#c4c7c7] hover:text-white transition"
+                    >
+                      Ahora no
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pushState.loading}
+                      onClick={handleTogglePushNotifications}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#e9c176] text-[#261900] text-xs font-bold hover:bg-[#ffdea5] disabled:opacity-50 transition"
+                    >
+                      {pushState.loading ? 'Activando...' : 'Permitir alertas'}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )
             ) : (
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-2">
