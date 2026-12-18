@@ -21,6 +21,9 @@ export function createRockolaRealtimeClient({
   onReactionNotice,
   onGiftReceived,
   onGiftReplyReceived,
+  onOrderAccepted,
+  onOrderRejected,
+  onWaiterOnTheWay,
 }) {
   let ws = null;
   let status = 'connecting'; // 'connecting' | 'connected' | 'fallback' | 'closed'
@@ -177,6 +180,21 @@ export function createRockolaRealtimeClient({
 
       if (msg.type === 'gift_reply_received' && msg.data) {
         onGiftReplyReceived?.(msg.data);
+        return;
+      }
+
+      if (msg.type === 'order_accepted' && msg.data) {
+        onOrderAccepted?.(msg.data);
+        return;
+      }
+
+      if (msg.type === 'order_rejected' && msg.data) {
+        onOrderRejected?.(msg.data);
+        return;
+      }
+
+      if (msg.type === 'waiter_on_the_way' && msg.data) {
+        onWaiterOnTheWay?.(msg.data);
       }
     };
 

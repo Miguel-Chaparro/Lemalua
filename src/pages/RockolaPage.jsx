@@ -12,6 +12,7 @@ import {
   enviarObsequioMesa,
   responderObsequioMesa,
   crearPedidoMesaQr,
+  llamarMeseroMesaQr,
 } from '../utils/rockolaApi';
 import { createRockolaRealtimeClient } from '../utils/rockolaRealtime';
 import {
@@ -185,10 +186,12 @@ export default function RockolaPage() {
   const [giftVisibleCount, setGiftVisibleCount] = useState(40);
   const catalogoLoadRunRef = useRef(0);
 
-  // Tab Pedir a mi mesa
+  // Tab Pedir a mi mesa + Llamado al mesero
   const [orderCart, setOrderCart] = useState({});
   const [orderNota, setOrderNota] = useState('');
   const [sendingOrder, setSendingOrder] = useState(false);
+  const [callingWaiter, setCallingWaiter] = useState(false);
+  const [waiterCooldownSec, setWaiterCooldownSec] = useState(0);
 
   // Tab Obsequiar a otra mesa
   const [interacciones, setInteracciones] = useState({
@@ -532,6 +535,36 @@ export default function RockolaPage() {
           kind: 'reply',
           title: `🥂 ${gift.referencia_destino || 'La mesa'} respondió a tu obsequio`,
           text: gift.respuesta_texto || '¡Muchas gracias!',
+        });
+      },
+      onOrderAccepted: (order) => {
+        if (liveAlertsEnabledRef.current) {
+          triggerLiveAlertFeedback('reply');
+        }
+        showLiveAlert({
+          kind: 'reply',
+          title: '✅ ¡Tu pedido fue aceptado!',
+          text: `${order?.resumen || 'Tu pedido'} ya fue cargado a tu mesa y va en camino.`,
+        });
+      },
+      onOrderRejected: (order) => {
+        if (liveAlertsEnabledRef.current) {
+          triggerLiveAlertFeedback('reaction');
+        }
+        showLiveAlert({
+          kind: 'reaction',
+          title: 'ℹ️ Actualización sobre tu pedido',
+          text: order?.motivo || `No pudimos confirmar "${order?.resumen || 'tu solicitud'}".`,
+        });
+      },
+      onWaiterOnTheWay: (info) => {
+        if (liveAlertsEnabledRef.current) {
+          triggerLiveAlertFeedback('reply');
+        }
+        showLiveAlert({
+          kind: 'reply',
+          title: '🙋 ¡Tu mesero va en camino!',
+          text: info?.mensaje || 'Recibimos tu llamado en caja y barra.',
         });
       },
       onCuentaUpdated: (cuentaData) => {
@@ -957,6 +990,14 @@ export default function RockolaPage() {
     };
   }, [qrToken, sesion]);
 
+  useEffect(() => {
+    if (waiterCooldownSec <= 0) return undefined;
+    const timer = setInterval(() => {
+      setWaiterCooldownSec((sec) => (sec <= 1 ? 0 : sec - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [waiterCooldownSec]);
+
   const handleConfirmarPedidoQr = async () => {
     const items = Object.entries(orderCart)
       .filter(([, qty]) => Number(qty) > 0)
@@ -968,23 +1009,10 @@ export default function RockolaPage() {
       const res = await crearPedidoMesaQr(qrToken, { items, nota: orderNota.trim() || undefined });
       setOrderCart({});
       setOrderNota('');
-      setSesion((prev) =>
-        prev
-          ? {
-              ...prev,
-              creditos: { ...prev.creditos, disponibles: res.creditos_disponibles },
-              cuenta: {
-                ...prev.cuenta,
-                total_acumulado:
-                  res.total_acumulado !== undefined ? res.total_acumulado : prev.cuenta?.total_acumulado,
-              },
-            }
-          : prev
-      );
-      playClientChime('reply');
+      triggerLiveAlertFeedback('reply');
       setFeedback({
         type: 'ok',
-        text: `🛎️ ¡Pedido enviado a barra (${res.resumen})! Se cargó ${formatCOP(res.total)} a tu mesa.`,
+        text: `🛎️ ¡Solicitud enviada a barra (${res.resumen})! Se cargará a tu mesa (${formatCOP(res.total)}) al ser aceptada.`,
       });
     } catch (err) {
       if (!handleBlockedError(err)) {
@@ -992,6 +1020,31 @@ export default function RockolaPage() {
       }
     } finally {
       setSendingOrder(false);
+    }
+  };
+
+  const handleLlamarMesero = async () => {
+    if (!qrToken || callingWaiter || waiterCooldownSec > 0) return;
+    unlockClientAudio();
+    setCallingWaiter(true);
+    setFeedback(null);
+    try {
+      const res = await llamarMeseroMesaQr(qrToken);
+      setWaiterCooldownSec(45);
+      triggerLiveAlertFeedback('reply');
+      setFeedback({
+        type: 'ok',
+        text:
+          res?.already_pending
+            ? '🙋 Ya notificamos al mesero hace un momento, en seguida se acerca a tu mesa.'
+            : '🙋 ¡Listo! Acabamos de avisar al mesero que lo necesitas en tu mesa.',
+      });
+    } catch (err) {
+      if (!handleBlockedError(err)) {
+        setFeedback({ type: 'err', text: err.message || 'No se pudo enviar el llamado al mesero.' });
+      }
+    } finally {
+      setCallingWaiter(false);
     }
   };
 
@@ -1028,7 +1081,9 @@ export default function RockolaPage() {
           obsequios_enviados: [res.obsequio, ...(prev.obsequios_enviados || [])],
         }));
       }
-      playClientChime('gift');
+      if (liveAlertsEnabledRef.current) {
+        triggerLiveAlertFeedback('gift');
+      }
       setFeedback({
         type: 'ok',
         text: `🎁 ¡Obsequio enviado a ${res?.obsequio?.referencia_destino || 'la mesa'}! Ya notificamos al mesero y a su mesa.`,
@@ -1453,7 +1508,27 @@ export default function RockolaPage() {
             </strong>{' '}
             · Máx {maxMin} min
           </span>
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center justify-end flex-wrap gap-1.5 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={callingWaiter || waiterCooldownSec > 0}
+              onClick={handleLlamarMesero}
+              title="Solicitar atención de un mesero en tu mesa"
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-semibold transition ${
+                waiterCooldownSec > 0
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-[#3d2b07] border-[#e9c176]/70 text-[#ffdea5] hover:bg-[#604403]'
+              } disabled:opacity-75`}
+            >
+              <span aria-hidden="true">🙋</span>
+              <span>
+                {callingWaiter
+                  ? 'Llamando...'
+                  : waiterCooldownSec > 0
+                    ? `Mesero (${waiterCooldownSec}s)`
+                    : 'Llamar mesero'}
+              </span>
+            </button>
             <button
               type="button"
               disabled={pushState.loading}

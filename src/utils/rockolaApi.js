@@ -169,3 +169,11 @@ export function crearPedidoMesaQr(token, { items, nota } = {}) {
     body: { items, nota },
   });
 }
+
+export function llamarMeseroMesaQr(token, { motivo } = {}) {
+  return rockolaFetch('/llamar-mesero', {
+    token,
+    method: 'POST',
+    body: motivo ? { motivo } : {},
+  });
+}
