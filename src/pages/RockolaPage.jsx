@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   getRockolaEstado,
   buscarYoutube,
@@ -28,6 +28,7 @@ import {
   GiftHeaderBanner,
   ROCKOLA_TOKEN_STORAGE_KEY,
 } from '../components/GiftHeaderBanner';
+import QrScannerModal from '../components/QrScannerModal';
 
 const DEFAULT_CREDIT_PACKAGES = [
   {
@@ -81,6 +82,7 @@ const DECEMBER_MUSIC_PRESETS = [
 
 const MAX_FLOATING_PARTICLES = 45;
 const SKIP_END_BUFFER_SEC = 30;
+const LAST_ROCKOLA_TOKEN_KEY = 'lemalua_last_rockola_token';
 
 function formatDuration(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -120,7 +122,9 @@ function AudioSpectrum({ className = '' }) {
 export default function RockolaPage() {
   const { token: paramToken } = useParams();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const qrToken = (paramToken || searchParams.get('token') || '').trim();
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [blockedInfo, setBlockedInfo] = useState(null);
@@ -377,6 +381,7 @@ export default function RockolaPage() {
     if (blockedCodes.has(err?.code) || err?.status === 401 || err?.status === 403) {
       try {
         sessionStorage.removeItem(ROCKOLA_TOKEN_STORAGE_KEY);
+        localStorage.removeItem(LAST_ROCKOLA_TOKEN_KEY);
       } catch {
         // ignore
       }
@@ -394,9 +399,36 @@ export default function RockolaPage() {
     return false;
   }, []);
 
+  const handleQrDetected = useCallback(
+    (detectedToken) => {
+      setQrScannerOpen(false);
+      if (!detectedToken) return;
+      setBlockedInfo(null);
+      setFeedback(null);
+      try {
+        sessionStorage.setItem(ROCKOLA_TOKEN_STORAGE_KEY, detectedToken);
+        localStorage.setItem(LAST_ROCKOLA_TOKEN_KEY, detectedToken);
+      } catch {
+        // ignore
+      }
+      navigate(`/musica/${encodeURIComponent(detectedToken)}`, { replace: true });
+    },
+    [navigate]
+  );
+
   const refreshAll = useCallback(
     async ({ silent = false } = {}) => {
       if (!qrToken) {
+        let savedToken = '';
+        try {
+          savedToken = (localStorage.getItem(LAST_ROCKOLA_TOKEN_KEY) || '').trim();
+        } catch {
+          savedToken = '';
+        }
+        if (/^[A-Za-z0-9_-]{8,160}$/.test(savedToken)) {
+          navigate(`/musica/${encodeURIComponent(savedToken)}`, { replace: true });
+          return;
+        }
         setBlockedInfo({
           code: 'QR_TOKEN_REQUIRED',
           message:
@@ -414,6 +446,7 @@ export default function RockolaPage() {
           setSesion(estadoRes.sesion);
           try {
             sessionStorage.setItem(ROCKOLA_TOKEN_STORAGE_KEY, qrToken);
+            localStorage.setItem(LAST_ROCKOLA_TOKEN_KEY, qrToken);
           } catch {
             // ignore
           }
@@ -952,6 +985,10 @@ export default function RockolaPage() {
     }
   };
 
+  useEffect(() => {
+    pushAutoAttemptedRef.current = false;
+  }, [qrToken]);
+
   // Al iniciar o refrescar sesión QR: sincroniza si ya está concedido o muestra SIEMPRE el aviso táctil (sin perderse al refrescar)
   useEffect(() => {
     if (!qrToken || !sesion || pushAutoAttemptedRef.current) return undefined;
@@ -1353,10 +1390,20 @@ export default function RockolaPage() {
             <p>3. Elige tus canciones favoritas de YouTube directamente en nuestro televisor.</p>
           </div>
 
+          <div className="space-y-2.5 mb-4">
+            <button
+              type="button"
+              onClick={() => setQrScannerOpen(true)}
+              className="w-full min-h-[46px] px-5 py-3 rounded-xl bg-[#e9c176] text-[#261900] font-bold text-sm hover:bg-[#ffdea5] transition shadow-lg"
+            >
+              📷 Escanear QR de mi mesa
+            </button>
+          </div>
+
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Link
               to="/catalogo?modo=mesa"
-              className="px-5 py-3 rounded-xl bg-[#e9c176] text-[#261900] font-semibold text-sm hover:bg-[#ffdea5] transition"
+              className="px-5 py-3 rounded-xl border border-[#444748] text-[#e3e2e2] font-semibold text-sm hover:border-[#e9c176] hover:text-[#e9c176] transition"
             >
               Ver Carta y Licores
             </Link>
@@ -1370,6 +1417,11 @@ export default function RockolaPage() {
             </a>
           </div>
         </div>
+        <QrScannerModal
+          open={qrScannerOpen}
+          onClose={() => setQrScannerOpen(false)}
+          onDetected={handleQrDetected}
+        />
       </div>
     );
   }
@@ -1577,6 +1629,14 @@ export default function RockolaPage() {
                       ? 'Alertas ON'
                       : 'Activar alertas'}
               </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setQrScannerOpen(true)}
+              title="Escanear otro QR / cambiar de mesa"
+              className="text-[#c4c7c7] hover:text-[#ffdea5] font-medium"
+            >
+              📷 QR
             </button>
             <Link to={cartaMesaUrl} className="sm:hidden text-[#c4c7c7] hover:text-[#e9c176]">
               Carta
@@ -3287,8 +3347,8 @@ export default function RockolaPage() {
                       🔔
                     </span>
                     <span>
-                      <strong className="text-[#ffdea5]">3.</strong> Abre el nuevo ícono en tu pantalla y acepta{' '}
-                      <strong className="text-white">Permitir alertas</strong>.
+                      <strong className="text-[#ffdea5]">3.</strong> Abre el ícono de <strong className="text-white">Lemalua</strong> en tu pantalla y acepta{' '}
+                      <strong className="text-white">Permitir alertas</strong>. Solo haces esto 1 única vez: en próximas visitas abres la app directo y escaneas el QR de tu mesa ahí mismo.
                     </span>
                   </li>
                 </ol>
@@ -3322,6 +3382,12 @@ export default function RockolaPage() {
           </div>
         </div>
       )}
+
+      <QrScannerModal
+        open={qrScannerOpen}
+        onClose={() => setQrScannerOpen(false)}
+        onDetected={handleQrDetected}
+      />
 
       {/* Overlay flotante de reacciones en vivo estilo stream */}
       {(floatingParticles.length > 0 || recentReactionToast) && (
