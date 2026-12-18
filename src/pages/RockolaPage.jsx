@@ -8,6 +8,7 @@ import {
   siguienteCancionEnCola,
   comprarPaqueteCreditos,
   getCatalogoMesaQr,
+  getCuentaDetalleQr,
   getInteraccionesMesa,
   enviarObsequioMesa,
   responderObsequioMesa,
@@ -29,6 +30,7 @@ import {
   ROCKOLA_TOKEN_STORAGE_KEY,
 } from '../components/GiftHeaderBanner';
 import QrScannerModal from '../components/QrScannerModal';
+import CuentaDetalleModal from '../components/CuentaDetalleModal';
 
 const DEFAULT_CREDIT_PACKAGES = [
   {
@@ -213,6 +215,10 @@ export default function RockolaPage() {
   });
   const [loadingInteracciones, setLoadingInteracciones] = useState(false);
   const [giftDestCuentaId, setGiftDestCuentaId] = useState('');
+  const [cuentaDetalleOpen, setCuentaDetalleOpen] = useState(false);
+  const [cuentaDetalleData, setCuentaDetalleData] = useState(null);
+  const [cuentaDetalleLoading, setCuentaDetalleLoading] = useState(false);
+  const [cuentaDetalleError, setCuentaDetalleError] = useState('');
   const [giftMensajeCodigo, setGiftMensajeCodigo] = useState('salud');
   const [giftCart, setGiftCart] = useState({});
   const [sendingGift, setSendingGift] = useState(false);
@@ -1318,6 +1324,39 @@ export default function RockolaPage() {
     ? `/catalogo?modo=mesa&rockola=${encodeURIComponent(qrToken)}`
     : '/catalogo?modo=mesa';
 
+  const loadCuentaDetalle = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!qrToken) return;
+      if (!silent) {
+        setCuentaDetalleLoading(true);
+      }
+      setCuentaDetalleError('');
+      try {
+        const res = await getCuentaDetalleQr(qrToken);
+        setCuentaDetalleData(res || null);
+      } catch (err) {
+        if (!handleBlockedError(err)) {
+          setCuentaDetalleError(err?.message || 'No pudimos consultar el detalle de tu cuenta.');
+        }
+      } finally {
+        if (!silent) {
+          setCuentaDetalleLoading(false);
+        }
+      }
+    },
+    [qrToken, handleBlockedError]
+  );
+
+  const handleOpenCuentaDetalle = () => {
+    setCuentaDetalleOpen(true);
+    loadCuentaDetalle();
+  };
+
+  useEffect(() => {
+    if (!cuentaDetalleOpen || !qrToken) return;
+    loadCuentaDetalle({ silent: true });
+  }, [cuentaDetalleOpen, qrToken, sesion?.cuenta?.total_acumulado, loadCuentaDetalle]);
+
   useEffect(() => {
     if (!permitirCompraCreditos && activeTab === 'creditos') {
       setActiveTab('buscar');
@@ -1518,17 +1557,20 @@ export default function RockolaPage() {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {mostrarTotalCuenta && (
-              <div
-                title="Valor acumulado del pedido en tu mesa"
-                className="bg-[#1a1c1c] border border-[#444748]/80 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[78px] whitespace-nowrap"
+              <button
+                type="button"
+                onClick={handleOpenCuentaDetalle}
+                title="Ver detalle de productos solicitados y obsequios en tu cuenta"
+                className="bg-[#1a1c1c] hover:bg-[#232626] border border-[#444748]/80 hover:border-[#e9c176]/75 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[78px] whitespace-nowrap transition cursor-pointer"
               >
-                <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-[#c4c7c7] leading-none mb-0.5">
-                  Tu cuenta
+                <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-[#c4c7c7] leading-none mb-0.5 flex items-center justify-center gap-1">
+                  <span>Tu cuenta</span>
+                  <span className="text-[#e9c176] font-bold">›</span>
                 </div>
                 <div className="text-xs sm:text-sm font-bold leading-tight text-[#ffdea5]">
                   {formatCOP(sesion.cuenta.total_acumulado)}
                 </div>
-              </div>
+              </button>
             )}
 
             {permitirCompraCreditos ? (
@@ -2973,14 +3015,21 @@ export default function RockolaPage() {
                   </p>
                 </div>
                 {mostrarTotalCuenta && (
-                  <div className="text-right">
+                  <button
+                    type="button"
+                    onClick={handleOpenCuentaDetalle}
+                    className="text-right rounded-xl px-2.5 py-1.5 bg-[#121414]/70 hover:bg-[#232626] border border-[#444748]/60 hover:border-[#e9c176]/70 transition cursor-pointer"
+                  >
                     <p className="text-[11px] uppercase tracking-wider text-[#c4c7c7]">
                       Cuenta {sesion?.cuenta?.referencia_mesa || 'Mesa'}
                     </p>
                     <p className="text-base font-semibold text-[#ffdea5]">
                       {formatCOP(sesion?.cuenta?.total_acumulado || 0)}
                     </p>
-                  </div>
+                    <p className="text-[10px] text-[#e9c176] font-semibold">
+                      Ver detalle ›
+                    </p>
+                  </button>
                 )}
               </div>
 
@@ -3382,6 +3431,16 @@ export default function RockolaPage() {
           </div>
         </div>
       )}
+
+      <CuentaDetalleModal
+        open={cuentaDetalleOpen}
+        onClose={() => setCuentaDetalleOpen(false)}
+        loading={cuentaDetalleLoading}
+        error={cuentaDetalleError}
+        data={cuentaDetalleData}
+        onRefresh={() => loadCuentaDetalle()}
+        formatCOP={formatCOP}
+      />
 
       <QrScannerModal
         open={qrScannerOpen}

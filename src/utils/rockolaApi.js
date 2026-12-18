@@ -138,6 +138,10 @@ export function getCatalogoMesaQr(token, { q, categoriaId, page, limit } = {}) {
   return rockolaFetch(qs ? `/catalogo?${qs}` : '/catalogo', { token });
 }
 
+export function getCuentaDetalleQr(token) {
+  return rockolaFetch('/cuenta/detalle', { token });
+}
+
 export function getInteraccionesMesa(token) {
   return rockolaFetch('/mesas-interacciones', { token });
 }
