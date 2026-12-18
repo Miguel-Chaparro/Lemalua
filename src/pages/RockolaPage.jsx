@@ -172,10 +172,18 @@ export default function RockolaPage() {
   const [liveAlertBanner, setLiveAlertBanner] = useState(null);
   const liveAlertTimerRef = useRef(null);
 
-  const [catalogoMesa, setCatalogoMesa] = useState({ categorias: [], productos: [] });
+  const [catalogoMesa, setCatalogoMesa] = useState({
+    categorias: [],
+    productos: [],
+    total: 0,
+    loadingMore: false,
+  });
   const [loadingCatalogo, setLoadingCatalogo] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogCatId, setCatalogCatId] = useState('');
+  const [orderVisibleCount, setOrderVisibleCount] = useState(40);
+  const [giftVisibleCount, setGiftVisibleCount] = useState(40);
+  const catalogoLoadRunRef = useRef(0);
 
   // Tab Pedir a mi mesa
   const [orderCart, setOrderCart] = useState({});
@@ -714,22 +722,70 @@ export default function RockolaPage() {
   };
 
   const loadCatalogoMesaData = useCallback(async () => {
-    if (!qrToken || loadingCatalogo) return;
+    if (!qrToken) return;
+    const runId = catalogoLoadRunRef.current + 1;
+    catalogoLoadRunRef.current = runId;
     setLoadingCatalogo(true);
+
+    const mergeUniqueProducts = (currentList, incomingList) => {
+      const seen = new Set(currentList.map((item) => Number(item.id)));
+      const merged = [...currentList];
+      for (const item of incomingList) {
+        const idNum = Number(item.id);
+        if (!seen.has(idNum)) {
+          seen.add(idNum);
+          merged.push(item);
+        }
+      }
+      return merged;
+    };
+
     try {
-      const data = await getCatalogoMesaQr(qrToken);
+      const firstPage = await getCatalogoMesaQr(qrToken, { page: 1, limit: 100 });
+      if (catalogoLoadRunRef.current !== runId) return;
+
+      const cats = Array.isArray(firstPage?.categorias) ? firstPage.categorias : [];
+      let allProducts = Array.isArray(firstPage?.productos) ? firstPage.productos : [];
+      const pagination = firstPage?.pagination || {};
+      const totalPages = Math.max(1, Number(pagination.totalPages) || 1);
+      const totalRegistered = Number(pagination.total) || allProducts.length;
+      const hasMore = totalPages > 1 || Boolean(pagination.hasNextPage);
+
       setCatalogoMesa({
-        categorias: Array.isArray(data?.categorias) ? data.categorias : [],
-        productos: Array.isArray(data?.productos) ? data.productos : [],
+        categorias: cats,
+        productos: allProducts,
+        total: totalRegistered,
+        loadingMore: hasMore,
       });
+      setLoadingCatalogo(false);
+
+      if (hasMore) {
+        for (let page = 2; page <= totalPages; page += 1) {
+          if (catalogoLoadRunRef.current !== runId) return;
+          const nextData = await getCatalogoMesaQr(qrToken, { page, limit: 100 });
+          if (catalogoLoadRunRef.current !== runId) return;
+          const pageItems = Array.isArray(nextData?.productos) ? nextData.productos : [];
+          if (pageItems.length === 0) break;
+          allProducts = mergeUniqueProducts(allProducts, pageItems);
+          setCatalogoMesa((prev) => ({
+            ...prev,
+            productos: allProducts,
+            total: Math.max(totalRegistered, allProducts.length),
+          }));
+        }
+        if (catalogoLoadRunRef.current === runId) {
+          setCatalogoMesa((prev) => ({ ...prev, loadingMore: false }));
+        }
+      }
     } catch (err) {
+      if (catalogoLoadRunRef.current !== runId) return;
       if (!handleBlockedError(err)) {
         setFeedback({ type: 'err', text: err.message || 'No se pudo cargar la carta.' });
       }
-    } finally {
+      setCatalogoMesa((prev) => ({ ...prev, loadingMore: false }));
       setLoadingCatalogo(false);
     }
-  }, [qrToken, loadingCatalogo, handleBlockedError]);
+  }, [qrToken, handleBlockedError]);
 
   const loadInteraccionesData = useCallback(
     async ({ silent = false } = {}) => {
@@ -1182,14 +1238,19 @@ export default function RockolaPage() {
   }, [qrToken, Boolean(sesion), permitirObsequiosMesas]);
 
   useEffect(() => {
+    setOrderVisibleCount(40);
+    setGiftVisibleCount(40);
+  }, [catalogSearch, catalogCatId]);
+
+  useEffect(() => {
     if (!qrToken || !sesion) return;
-    if ((activeTab === 'carta' || activeTab === 'obsequios') && catalogoMesa.productos.length === 0) {
+    if ((activeTab === 'carta' || activeTab === 'obsequios') && catalogoMesa.productos.length === 0 && !loadingCatalogo) {
       loadCatalogoMesaData();
     }
     if (activeTab === 'obsequios') {
       loadInteraccionesData({ silent: true });
     }
-  }, [activeTab, qrToken, Boolean(sesion), catalogoMesa.productos.length]);
+  }, [activeTab, qrToken, Boolean(sesion), catalogoMesa.productos.length, loadingCatalogo]);
 
   if (loading) {
     return (
@@ -2318,6 +2379,17 @@ export default function RockolaPage() {
                     ))}
                   </div>
                 )}
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#8e9192]">
+                    <span>
+                      {filteredProducts.length} {filteredProducts.length === 1 ? 'producto' : 'productos'}
+                      {catalogoMesa.total > catalogoMesa.productos.length
+                        ? ` (cargando ${catalogoMesa.productos.length}/${catalogoMesa.total}...)`
+                        : ''}
+                    </span>
+                    {catalogoMesa.loadingMore && (
+                      <span className="text-[#e9c176]">Cargando más productos...</span>
+                    )}
+                  </div>
               </div>
 
               {loadingCatalogo ? (
@@ -2329,61 +2401,82 @@ export default function RockolaPage() {
                   No hay productos que coincidan con tu búsqueda.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {filteredProducts.map((p) => {
-                    const qty = Number(orderCart[p.id]) || 0;
-                    return (
-                      <div
-                        key={p.id}
-                        className="bg-[#1a1c1c] border border-[#444748]/70 rounded-xl p-3 flex items-center gap-3"
-                      >
-                        {p.foto_url && (
-                          <img
-                            src={p.foto_url}
-                            alt={p.nombre}
-                            className="w-14 h-14 rounded-lg object-cover shrink-0 bg-[#121414]"
-                          />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold text-[#e3e2e2] truncate">{p.nombre}</p>
-                          <p className="text-xs font-bold text-[#e9c176]">{formatCOP(p.precio_mesa)}</p>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {qty > 0 && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setOrderCart((prev) => ({
-                                    ...prev,
-                                    [p.id]: Math.max(0, (Number(prev[p.id]) || 0) - 1),
-                                  }))
-                                }
-                                className="w-8 h-8 rounded-lg bg-[#292a2a] text-[#e3e2e2] font-bold"
-                              >
-                                -
-                              </button>
-                              <span className="min-w-[20px] text-center text-sm font-bold text-[#ffdea5]">
-                                {qty}
-                              </span>
-                            </>
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {filteredProducts.slice(0, orderVisibleCount).map((p) => {
+                      const qty = Number(orderCart[p.id]) || 0;
+                      return (
+                        <div
+                          key={p.id}
+                          className="bg-[#1a1c1c] border border-[#444748]/70 rounded-xl p-3 flex items-center gap-3"
+                        >
+                          {p.foto_url && (
+                            <img
+                              src={p.foto_url}
+                              alt={p.nombre}
+                              className="w-14 h-14 rounded-lg object-cover shrink-0 bg-[#121414]"
+                            />
                           )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOrderCart((prev) => ({
-                                ...prev,
-                                [p.id]: Math.min(20, (Number(prev[p.id]) || 0) + 1),
-                              }))
-                            }
-                            className="w-8 h-8 rounded-lg bg-[#e9c176] text-[#261900] font-bold"
-                          >
-                            +
-                          </button>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-[#e3e2e2] truncate">{p.nombre}</p>
+                            <p className="text-xs font-bold text-[#e9c176]">{formatCOP(p.precio_mesa)}</p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {qty > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOrderCart((prev) => ({
+                                      ...prev,
+                                      [p.id]: Math.max(0, (Number(prev[p.id]) || 0) - 1),
+                                    }))
+                                  }
+                                  className="w-8 h-8 rounded-lg bg-[#292a2a] text-[#e3e2e2] font-bold"
+                                >
+                                  -
+                                </button>
+                                <span className="min-w-[20px] text-center text-sm font-bold text-[#ffdea5]">
+                                  {qty}
+                                </span>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOrderCart((prev) => ({
+                                  ...prev,
+                                  [p.id]: Math.min(20, (Number(prev[p.id]) || 0) + 1),
+                                }))
+                              }
+                              className="w-8 h-8 rounded-lg bg-[#e9c176] text-[#261900] font-bold"
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
+
+                  {filteredProducts.length > orderVisibleCount && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setOrderVisibleCount((c) => c + 40)}
+                        className="min-h-[40px] px-4 py-2 rounded-xl border border-[#e9c176]/60 bg-[#2a2210]/70 text-xs font-semibold text-[#ffdea5] hover:bg-[#604403]/70 transition"
+                      >
+                        Ver más productos (+{Math.min(40, filteredProducts.length - orderVisibleCount)})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOrderVisibleCount(filteredProducts.length)}
+                        className="min-h-[40px] px-3 py-2 rounded-xl border border-[#444748] text-xs text-[#c4c7c7] hover:text-white transition"
+                      >
+                        Ver todos ({filteredProducts.length})
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2427,8 +2520,13 @@ export default function RockolaPage() {
           );
           const giftCount = giftSelectedEntries.reduce((sum, [, qty]) => sum + Number(qty), 0);
           const filteredGiftProducts = catalogoMesa.productos.filter((p) => {
+            if (catalogCatId && Number(p.categoria_id) !== Number(catalogCatId)) return false;
             if (!catalogSearch.trim()) return true;
-            return String(p.nombre || '').toLowerCase().includes(catalogSearch.trim().toLowerCase());
+            const q = catalogSearch.trim().toLowerCase();
+            return (
+              String(p.nombre || '').toLowerCase().includes(q) ||
+              String(p.marca || '').toLowerCase().includes(q)
+            );
           });
           return (
             <section className="space-y-4 w-full max-w-full overflow-x-clip">
@@ -2543,9 +2641,15 @@ export default function RockolaPage() {
                     </div>
 
                     <div>
-                      <p className="text-xs font-semibold text-[#e3e2e2] mb-1.5">
-                        2. Elige qué producto obsequiar
-                      </p>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <p className="text-xs font-semibold text-[#e3e2e2]">
+                          2. Elige qué producto obsequiar
+                        </p>
+                        <span className="text-[11px] text-[#8e9192]">
+                          {filteredGiftProducts.length} disp.
+                          {catalogoMesa.loadingMore ? ` (${catalogoMesa.productos.length}/${catalogoMesa.total}...)` : ''}
+                        </span>
+                      </div>
                       <input
                         type="text"
                         value={catalogSearch}
@@ -2553,8 +2657,37 @@ export default function RockolaPage() {
                         placeholder="Filtrar producto de la carta..."
                         className="w-full mb-2 bg-[#121414] border border-[#444748] focus:border-[#e9c176] rounded-xl px-3 py-2 text-[16px] sm:text-xs text-[#e3e2e2] placeholder-[#8e9192] outline-none"
                       />
-                      <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
-                        {filteredGiftProducts.slice(0, 40).map((p) => {
+                      {catalogoMesa.categorias.length > 0 && (
+                        <div className="flex gap-1.5 overflow-x-auto pb-2">
+                          <button
+                            type="button"
+                            onClick={() => setCatalogCatId('')}
+                            className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] border transition ${
+                              !catalogCatId
+                                ? 'bg-[#e9c176] text-[#261900] border-[#e9c176] font-semibold'
+                                : 'bg-[#121414] text-[#c4c7c7] border-[#444748]'
+                            }`}
+                          >
+                            Todas
+                          </button>
+                          {catalogoMesa.categorias.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => setCatalogCatId(String(c.id))}
+                              className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] border transition ${
+                                String(catalogCatId) === String(c.id)
+                                  ? 'bg-[#e9c176] text-[#261900] border-[#e9c176] font-semibold'
+                                  : 'bg-[#121414] text-[#c4c7c7] border-[#444748]'
+                              }`}
+                            >
+                              {c.nombre}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+                        {filteredGiftProducts.slice(0, giftVisibleCount).map((p) => {
                           const qty = Number(giftCart[p.id]) || 0;
                           return (
                             <div
@@ -2602,6 +2735,24 @@ export default function RockolaPage() {
                           );
                         })}
                       </div>
+                      {filteredGiftProducts.length > giftVisibleCount && (
+                        <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => setGiftVisibleCount((c) => c + 40)}
+                            className="px-3 py-1.5 rounded-xl border border-[#e9c176]/60 bg-[#2a2210]/70 text-[11px] font-semibold text-[#ffdea5] hover:bg-[#604403]/70 transition"
+                          >
+                            Ver más (+{Math.min(40, filteredGiftProducts.length - giftVisibleCount)})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setGiftVisibleCount(filteredGiftProducts.length)}
+                            className="px-3 py-1.5 rounded-xl border border-[#444748] text-[11px] text-[#c4c7c7] hover:text-white transition"
+                          >
+                            Ver todos ({filteredGiftProducts.length})
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <div>

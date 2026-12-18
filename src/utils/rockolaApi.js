@@ -128,10 +128,12 @@ export function unsubscribePush(token, endpoint) {
   });
 }
 
-export function getCatalogoMesaQr(token, { q, categoriaId } = {}) {
+export function getCatalogoMesaQr(token, { q, categoriaId, page, limit } = {}) {
   const params = new URLSearchParams();
   if (q && String(q).trim()) params.set('q', String(q).trim());
   if (categoriaId) params.set('categoria_id', String(categoriaId));
+  if (page !== undefined && page !== null) params.set('page', String(page));
+  if (limit !== undefined && limit !== null) params.set('limit', String(limit));
   const qs = params.toString();
   return rockolaFetch(qs ? `/catalogo?${qs}` : '/catalogo', { token });
 }
