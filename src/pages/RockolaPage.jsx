@@ -202,6 +202,7 @@ export default function RockolaPage() {
   const [orderCart, setOrderCart] = useState({});
   const [orderNota, setOrderNota] = useState('');
   const [sendingOrder, setSendingOrder] = useState(false);
+  const [orderSummaryOpen, setOrderSummaryOpen] = useState(false);
   const [callingWaiter, setCallingWaiter] = useState(false);
   const [waiterCooldownSec, setWaiterCooldownSec] = useState(0);
 
@@ -1060,6 +1061,7 @@ export default function RockolaPage() {
       const res = await crearPedidoMesaQr(qrToken, { items, nota: orderNota.trim() || undefined });
       setOrderCart({});
       setOrderNota('');
+      setOrderSummaryOpen(false);
       triggerLiveAlertFeedback('reply');
       setFeedback({
         type: 'ok',
@@ -2523,7 +2525,11 @@ export default function RockolaPage() {
             return true;
           });
           return (
-            <section className="space-y-3.5 w-full max-w-full overflow-x-clip">
+            <section
+              className={`space-y-3.5 w-full max-w-full overflow-x-clip ${
+                orderCount > 0 ? 'pb-20 sm:pb-6' : ''
+              }`}
+            >
               <div className="bg-[#1a1c1c] border border-[#e9c176]/40 rounded-2xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div>
@@ -3487,6 +3493,179 @@ export default function RockolaPage() {
           )}
         </div>
       )}
+
+      {/* Burbuja flotante de pedido (evita hacer scroll para enviar el pedido) */}
+      {permitirPedidosQr && orderCartCount > 0 && (() => {
+        const bubbleEntries = Object.entries(orderCart).filter(([, q]) => Number(q) > 0);
+        const bubbleProdMap = new Map(catalogoMesa.productos.map((p) => [Number(p.id), p]));
+        const bubbleTotal = bubbleEntries.reduce(
+          (sum, [pid, qty]) => sum + (Number(bubbleProdMap.get(Number(pid))?.precio_mesa) || 0) * Number(qty),
+          0
+        );
+        return (
+          <>
+            <div
+              className="fixed inset-x-0 z-40 px-3 sm:px-4 pointer-events-none flex justify-center bottom-[calc(4.4rem+env(safe-area-inset-bottom,0px))] sm:bottom-6"
+            >
+              <button
+                type="button"
+                onClick={() => setOrderSummaryOpen(true)}
+                className="pointer-events-auto w-full max-w-md min-h-[50px] px-4 py-2.5 rounded-full bg-gradient-to-r from-[#e9c176] via-[#ffdea5] to-[#e9c176] text-[#261900] shadow-[0_10px_28px_rgba(233,193,118,0.4)] border border-[#fff2d6]/80 flex items-center justify-between gap-3 active:scale-[0.98] transition"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex items-center justify-center min-w-[26px] h-[26px] px-1.5 rounded-full bg-[#261900] text-[#ffdea5] text-xs font-extrabold">
+                    {orderCartCount}
+                  </span>
+                  <span className="text-xs sm:text-sm font-extrabold truncate">
+                    Solicitar pedido ({orderCartCount})
+                  </span>
+                </div>
+                <span className="text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0">
+                  {formatCOP(bubbleTotal)} ›
+                </span>
+              </button>
+            </div>
+
+            {orderSummaryOpen && (
+              <div
+                className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-2.5 sm:p-4 safe-area-modal"
+                onClick={() => setOrderSummaryOpen(false)}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Confirmar pedido a mi mesa"
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-md max-h-[82dvh] bg-[#1a1c1c] border border-[#e9c176]/75 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+                >
+                  <div className="p-4 border-b border-[#444748]/60 flex items-center justify-between gap-2 bg-[#151717]">
+                    <div className="min-w-0">
+                      <p className="text-[11px] uppercase tracking-widest text-[#e9c176] font-bold">
+                        🛎️ Confirmar pedido
+                      </p>
+                      <h2 className="font-headline-sm text-lg text-[#ffdea5] truncate">
+                        {sesion?.cuenta?.referencia_mesa || 'Tu mesa'} · {orderCartCount}{' '}
+                        {orderCartCount === 1 ? 'producto' : 'productos'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Cerrar resumen de pedido"
+                      onClick={() => setOrderSummaryOpen(false)}
+                      className="text-sm text-[#c4c7c7] hover:text-white px-2 py-1"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+                    {bubbleEntries.map(([pid, rawQty]) => {
+                      const qty = Number(rawQty) || 0;
+                      const prod = bubbleProdMap.get(Number(pid));
+                      const unitPrice = Number(prod?.precio_mesa) || 0;
+                      return (
+                        <div
+                          key={`bubble-item-${pid}`}
+                          className="bg-[#121414] border border-[#444748]/60 rounded-xl p-2.5 flex items-center justify-between gap-2.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs sm:text-sm font-semibold text-[#e3e2e2] truncate">
+                              {prod?.nombre || `Producto #${pid}`}
+                            </p>
+                            <p className="text-[11px] text-[#e9c176] font-bold">
+                              {formatCOP(unitPrice * qty)}
+                              {qty > 1 ? (
+                                <span className="text-[#8e9192] font-normal">
+                                  {' '}
+                                  ({formatCOP(unitPrice)} c/u)
+                                </span>
+                              ) : null}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOrderCart((prev) => ({
+                                  ...prev,
+                                  [pid]: Math.max(0, (Number(prev[pid]) || 0) - 1),
+                                }))
+                              }
+                              className="w-8 h-8 rounded-lg bg-[#292a2a] text-[#e3e2e2] font-bold"
+                            >
+                              -
+                            </button>
+                            <span className="min-w-[20px] text-center text-sm font-bold text-[#ffdea5]">
+                              {qty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOrderCart((prev) => ({
+                                  ...prev,
+                                  [pid]: Math.min(20, (Number(prev[pid]) || 0) + 1),
+                                }))
+                              }
+                              className="w-8 h-8 rounded-lg bg-[#e9c176] text-[#261900] font-bold"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <div className="pt-1">
+                      <label className="block text-[11px] text-[#c4c7c7] mb-1">
+                        Nota opcional para barra / mesero
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={orderNota}
+                        onChange={(e) => setOrderNota(e.target.value)}
+                        placeholder="Ej. bien frías, sin hielo, vaso con limón"
+                        className="w-full bg-[#121414] border border-[#444748] focus:border-[#e9c176] rounded-xl px-3 py-2 text-[16px] sm:text-xs text-[#e3e2e2] placeholder-[#8e9192] outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-4 border-t border-[#444748]/60 bg-[#151717] space-y-2.5">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-[#c4c7c7]">Total estimado</span>
+                      <strong className="text-lg text-[#ffdea5]">{formatCOP(bubbleTotal)}</strong>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={sendingOrder}
+                        onClick={() => {
+                          setOrderCart({});
+                          setOrderNota('');
+                          setOrderSummaryOpen(false);
+                        }}
+                        className="px-3.5 min-h-[44px] rounded-xl border border-[#444748] text-xs font-semibold text-[#c4c7c7] hover:text-white disabled:opacity-50 transition"
+                      >
+                        Vaciar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sendingOrder}
+                        onClick={handleConfirmarPedidoQr}
+                        className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#e9c176] text-[#261900] font-extrabold text-sm hover:bg-[#ffdea5] disabled:opacity-50 transition"
+                      >
+                        {sendingOrder
+                          ? 'Enviando pedido...'
+                          : `Enviar pedido · ${formatCOP(bubbleTotal)}`}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {/* Barra inferior fija de acceso rápido en celular (Buscar, Cola, Pedidos, Pedir, Obsequiar, Créditos) */}
       <nav
