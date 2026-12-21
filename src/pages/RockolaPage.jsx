@@ -22,6 +22,7 @@ import {
   syncExistingPushIfGranted,
   registerAndSubscribePush,
   unsubscribePushSession,
+  showLocalSystemNotification,
   unlockClientAudio,
   triggerLiveAlertFeedback,
 } from '../utils/rockolaPush';
@@ -561,6 +562,12 @@ export default function RockolaPage() {
         if (!gift?.id) return;
         if (liveAlertsEnabledRef.current) {
           triggerLiveAlertFeedback('gift');
+          void showLocalSystemNotification({
+            title: `🎁 ¡${gift.referencia_origen || 'Otra mesa'} l@s invitó!`,
+            body: `${gift.resumen_productos || 'Nuevo obsequio'}${gift.mensaje_envio_texto ? ` — "${gift.mensaje_envio_texto}"` : ''}`,
+            tag: `gift-${gift.id}`,
+            data: { type: 'gift_received', giftId: gift.id },
+          });
         }
         if (typeof document !== 'undefined') {
           document.title = `🎁 ¡${gift.referencia_origen || 'Otra mesa'} l@s invitó!`;
@@ -598,6 +605,12 @@ export default function RockolaPage() {
       onOrderAccepted: (order) => {
         if (liveAlertsEnabledRef.current) {
           triggerLiveAlertFeedback('reply');
+          void showLocalSystemNotification({
+            title: '✅ ¡Tu pedido fue aceptado!',
+            body: `${order?.resumen || 'Tu pedido'} ya fue cargado a tu mesa y va en camino.`,
+            tag: `order-accepted-${order?.id || 'now'}`,
+            data: { type: 'order_accepted', pedidoId: order?.id },
+          });
         }
         showLiveAlert({
           kind: 'reply',
@@ -608,6 +621,12 @@ export default function RockolaPage() {
       onOrderRejected: (order) => {
         if (liveAlertsEnabledRef.current) {
           triggerLiveAlertFeedback('reaction');
+          void showLocalSystemNotification({
+            title: 'ℹ️ Actualización sobre tu pedido',
+            body: order?.motivo || `No pudimos confirmar "${order?.resumen || 'tu solicitud'}".`,
+            tag: `order-rejected-${order?.id || 'now'}`,
+            data: { type: 'order_rejected', pedidoId: order?.id },
+          });
         }
         showLiveAlert({
           kind: 'reaction',
@@ -618,6 +637,12 @@ export default function RockolaPage() {
       onWaiterOnTheWay: (info) => {
         if (liveAlertsEnabledRef.current) {
           triggerLiveAlertFeedback('reply');
+          void showLocalSystemNotification({
+            title: '🙋 ¡Tu mesero va en camino!',
+            body: info?.mensaje || 'Recibimos tu llamado en caja y barra.',
+            tag: `waiter-ok-${info?.id || 'now'}`,
+            data: { type: 'waiter_on_the_way', llamadoId: info?.id },
+          });
         }
         showLiveAlert({
           kind: 'reply',
@@ -1001,6 +1026,7 @@ export default function RockolaPage() {
     if (!qrToken || !sesion || pushAutoAttemptedRef.current) return undefined;
     pushAutoAttemptedRef.current = true;
     let active = true;
+    let cleanupTap = () => {};
 
     (async () => {
       const support = getPushSupportState();
@@ -1027,10 +1053,42 @@ export default function RockolaPage() {
       if (support.supported) {
         setPushState((prev) => ({ ...prev, ...support, subscribed: false, loading: false }));
         setShowPushPromptCard(true);
+        // En Android (y escritorio), pre-registra el Service Worker y solicita permiso al primer toque si sigue en 'default'
+        if (!support.isIos && support.permission === 'default') {
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+          }
+          const askOnFirstTap = () => {
+            window.removeEventListener('pointerdown', askOnFirstTap);
+            if (!active || Notification.permission !== 'default') return;
+            registerAndSubscribePush(qrToken)
+              .then((res) => {
+                if (!active || !res?.subscribed) return;
+                setLiveAlertsEnabled(true);
+                setShowPushPromptCard(false);
+                setPushState((prev) => ({
+                  ...prev,
+                  ...getPushSupportState(),
+                  subscribed: true,
+                  loading: false,
+                }));
+              })
+              .catch(() => {
+                if (!active) return;
+                setPushState((prev) => ({
+                  ...prev,
+                  ...getPushSupportState(),
+                  loading: false,
+                }));
+              });
+          };
+          window.addEventListener('pointerdown', askOnFirstTap, { once: true });
+          cleanupTap = () => window.removeEventListener('pointerdown', askOnFirstTap);
+        }
         return;
       }
 
-      if (support.isIosSafariNotStandalone) {
+      if (support.isIosSafariNotStandalone || support.isAndroidInApp || !support.supported) {
         setLiveAlertsEnabled(true);
         setPushState((prev) => ({ ...prev, ...support, subscribed: false, loading: false }));
         setShowPushPromptCard(true);
@@ -1039,6 +1097,7 @@ export default function RockolaPage() {
 
     return () => {
       active = false;
+      cleanupTap();
     };
   }, [qrToken, sesion]);
 
@@ -1795,10 +1854,14 @@ export default function RockolaPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-xs sm:text-sm font-bold text-[#ffdea5]">
-                      🔔 Alertas en vivo activas en tu iPhone
+                      {pushState.isIos
+                        ? '🔔 Alertas en vivo activas en tu iPhone'
+                        : '🔔 Alertas en vivo activas en tu celular'}
                     </p>
                     <p className="text-[11px] text-[#c4c7c7]">
-                      Sin instalar nada: verás y escucharás al instante obsequios, respuestas y reacciones mientras mantengas esta pantalla abierta.
+                      {pushState.isAndroidInApp
+                        ? 'Abriste este QR en un navegador interno. Para recibir notificaciones con pantalla bloqueada, ábrelo en Google Chrome.'
+                        : 'Sin instalar nada: verás y escucharás al instante obsequios, respuestas y reacciones mientras mantengas esta pantalla abierta.'}
                     </p>
                   </div>
                   <button

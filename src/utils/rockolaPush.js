@@ -19,6 +19,8 @@ export function getPushSupportState() {
       supported: false,
       permission: 'default',
       isIos: false,
+      isAndroid: false,
+      isAndroidInApp: false,
       isStandalone: false,
       isIosSafariNotStandalone: false,
       iosBrowser: 'safari',
@@ -31,6 +33,9 @@ export function getPushSupportState() {
     'PushManager' in window;
   const ua = window.navigator.userAgent || '';
   const isIos = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isAndroidInApp =
+    isAndroid && (/; wv\)|WebView|FBAN|FBAV|Instagram|WhatsApp|Snapchat|Line|MicroMessenger/i.test(ua) || !hasPush);
   const isStandalone =
     window.matchMedia?.('(display-mode: standalone)')?.matches ||
     window.navigator.standalone === true;
@@ -46,6 +51,8 @@ export function getPushSupportState() {
     supported: hasPush,
     permission: 'Notification' in window ? Notification.permission : 'unsupported',
     isIos,
+    isAndroid,
+    isAndroidInApp,
     isStandalone,
     isIosSafariNotStandalone: isIos && !isStandalone,
     iosBrowser,
@@ -117,8 +124,42 @@ export async function syncExistingPushIfGranted(token) {
   }
   try {
     return await ensureSwAndSubscribeWithServer(token);
-  } catch {
+  } catch (err) {
+    console.warn('[Rockola Push] No se pudo sincronizar suscripción existente:', err?.message || err);
     return { subscribed: false, reason: 'sync_error' };
+  }
+}
+
+export async function showLocalSystemNotification({ title, body, tag, data = {} }) {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (Notification.permission !== 'granted') return false;
+  const options = {
+    body: body || 'Revisa tu mesa en Lemalua.',
+    icon: '/favicon.png',
+    badge: '/favicon.png',
+    tag: tag || 'lemalua-rockola',
+    renotify: true,
+    silent: false,
+    requireInteraction: true,
+    vibrate: [220, 100, 220, 100, 280],
+    data,
+  };
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg =
+        (await navigator.serviceWorker.getRegistration('/')) ||
+        (await navigator.serviceWorker.getRegistration());
+      if (reg?.showNotification) {
+        await reg.showNotification(title || 'Lemalua Rockola', options);
+        return true;
+      }
+    }
+    // Respaldo si el SW aún no está registrado
+    // eslint-disable-next-line no-new
+    new Notification(title || 'Lemalua Rockola', options);
+    return true;
+  } catch {
+    return false;
   }
 }
 
