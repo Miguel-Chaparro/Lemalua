@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import CountrySelect from './CountrySelect';
 
-const API_URL = 'https://billing.dommatos.com/api/public/reservas?empresa_host=lemalua.com';
+const API_URL = 'https://billing.dommatos.com/api/public/reservas';
 
 // Retorna fecha mínima: mañana a las 00:00
 function getMinDateTime() {
@@ -94,8 +94,7 @@ export default function ReservaModal({ onClose }) {
       cliente_email: form.email.trim().toLowerCase(),
       fecha_reserva: form.fechaHora,
       cantidad_personas: Number(form.personas) || 1,
-      notas: form.detalles.trim() || undefined,
-      empresa_host: 'lemalua.com'
+      notas: form.detalles.trim() || undefined
     };
   };
 

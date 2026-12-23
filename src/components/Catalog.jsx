@@ -63,8 +63,8 @@ export default function Catalog({ onSelectProduct }) {
       try {
         setIsLoadingMesa(true);
         const [catRes, prodRes] = await Promise.all([
-          fetch('https://billing.dommatos.com/api/public/categorias?empresa_host=lemalua.com&modo=mesa'),
-          fetch('https://billing.dommatos.com/api/public/productos?page=1&limit=100&empresa_host=lemalua.com&modo=mesa'),
+          fetch('https://billing.dommatos.com/api/public/categorias?modo=mesa'),
+          fetch('https://billing.dommatos.com/api/public/productos?page=1&limit=100&modo=mesa'),
         ]);
         const [catData, prodData] = await Promise.all([catRes.json(), prodRes.json()]);
 
@@ -85,7 +85,7 @@ export default function Catalog({ onSelectProduct }) {
           for (let page = 2; page <= totalPages; page++) {
             if (cancelled) break;
             const res = await fetch(
-              `https://billing.dommatos.com/api/public/productos?page=${page}&limit=100&empresa_host=lemalua.com&modo=mesa`
+              `https://billing.dommatos.com/api/public/productos?page=${page}&limit=100&modo=mesa`
             );
             const data = await res.json();
             if (data?.success && Array.isArray(data.data) && !cancelled) {

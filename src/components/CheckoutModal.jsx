@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import CountrySelect from './CountrySelect';
 import { formatCOP } from '../utils/formatPrice';
 
-const API_URL = 'https://billing.dommatos.com/api/public/cotizaciones?empresa_host=lemalua.com';
+const API_URL = 'https://billing.dommatos.com/api/public/cotizaciones';
 
 // Calcula la fecha de vencimiento (30 días desde hoy)
 function getExpiryDate() {
@@ -69,7 +69,6 @@ export default function CheckoutModal({ cart, cartTotal, deliveryAddress, onClos
       metodo_pago: 'Pago contra entrega',
       indicaciones_entrega: form.descripcion.trim() || 'Entrega en portería o recepción',
       notas_cliente: form.descripcion.trim() || 'Compra de productos seleccionados en tienda con entrega a domicilio.',
-      empresa_host: 'lemalua.com',
       detalles,
     };
   };
